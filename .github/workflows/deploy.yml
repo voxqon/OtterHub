@@ -2,7 +2,7 @@ name: Verify and deploy to Cloudflare Pages
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!pages-production"]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -32,15 +32,6 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run ci-test
-      - name: Save the verified frontend export
-        if: github.ref == 'refs/heads/master'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: pages-export
-          path: frontend/out/
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 1
 
   deploy:
     name: Deploy to Cloudflare Pages
@@ -48,30 +39,37 @@ jobs:
     if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: pages-export
-          path: frontend/out/
-      - name: Publish static files and Pages Functions
+          ref: ${{ github.sha }}
+      - name: Publish the verified commit and trigger its Pages build
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_PAGES_PROJECT: ${{ secrets.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_PAGES_DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_HOOK }}
+          CLOUDFLARE_PAGES_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
         run: |
-          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN repository secret}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID repository secret}"
-          : "${CLOUDFLARE_PAGES_PROJECT:?Missing CLOUDFLARE_PAGES_PROJECT repository secret}"
-          npx --no-install wrangler pages deploy frontend/out \
-            --project-name "$CLOUDFLARE_PAGES_PROJECT" \
-            --branch "$GITHUB_REF_NAME" \
-            --commit-hash "$GITHUB_SHA" \
-            --commit-dirty=false
+          : "${CLOUDFLARE_PAGES_DEPLOY_HOOK:?Missing CLOUDFLARE_PAGES_DEPLOY_HOOK repository secret}"
+          : "${CLOUDFLARE_PAGES_URL:?Missing CLOUDFLARE_PAGES_URL repository variable}"
+          git push origin "HEAD:refs/heads/pages-production"
+          if ! curl --fail --silent --output /dev/null --max-time 30 \
+            --request POST "$CLOUDFLARE_PAGES_DEPLOY_HOOK"; then
+            echo "::error::Cloudflare Pages rejected the Deploy Hook request."
+            exit 1
+          fi
+      - name: Wait for the verified commit to be live
+        env:
+          CLOUDFLARE_PAGES_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
+        run: |
+          for attempt in {1..45}; do
+            version=$(curl --fail --silent --max-time 5 --header 'Cache-Control: no-cache' \
+              "${CLOUDFLARE_PAGES_URL%/}/deployment-version.txt?run=${GITHUB_RUN_ID}&attempt=${attempt}" || true)
+            if [[ "$version" == "$GITHUB_SHA" ]]; then
+              echo "Cloudflare Pages is serving $GITHUB_SHA."
+              exit 0
+            fi
+            sleep 12
+          done
+          echo "::error::The verified commit did not go live in time. Check the Cloudflare Pages build log."
+          exit 1

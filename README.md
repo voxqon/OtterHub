@@ -153,17 +153,13 @@ npm run ci-test      # 启动本地 Wrangler，运行全部 Mocha 测试后停�
 
 ### 1. 创建 Pages 项目
 
-Fork 本项目，然后在 Cloudflare Dashboard 创建 Pages 项目，将生产分支设为 `master`。如果 Pages 项目已连接 GitHub，在 Pages 的构建设置中关闭生产和预览分支的自动部署，由 GitHub Actions 统一发布。
+Fork 本项目，将仓库连接到 Cloudflare Pages。首次配置时，从已验证的 `master` 提交创建 `pages-production` 分支。在 Pages 构建设置中将生产分支设为 `pages-production`，关闭生产和预览分支的自动部署，再创建一个绑定到 `pages-production` 的 Deploy Hook。
 
-在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Repository secrets** 添加：
+- 构建命令为 `npm run build && printf '%s\n' "$CF_PAGES_COMMIT_SHA" > frontend/out/deployment-version.txt`。
+- 构建输出目录为 `frontend/out`。
+- 在 GitHub 的 **Settings → Secrets and variables → Actions** 中，将完整的 Deploy Hook URL 保存为 Repository secret `CLOUDFLARE_PAGES_DEPLOY_HOOK`。将生产站点的 HTTPS 地址保存为 Repository variable `CLOUDFLARE_PAGES_URL`。
 
-| Secret | 值 |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API 令牌，授予目标账号的 Cloudflare Pages 编辑权限 |
-| `CLOUDFLARE_ACCOUNT_ID` | Pages 项目所在的 Cloudflare 账号 ID |
-| `CLOUDFLARE_PAGES_PROJECT` | Pages 项目名称 |
-
-工作流会构建 `frontend/out`，再用 Wrangler 发布该目录和 `functions/`。也可以在 GitHub Actions 中选中 `master` 手动运行整套检查及部署。
+工作流会把检查通过的提交推到 `pages-production`，调用 Deploy Hook，然后确认生产站点已上线该提交。日常变更提交到 `master`，让工作流更新发布分支。也可以在 GitHub Actions 中选中 `master` 手动运行整套检查及部署。
 
 ### 2. 配置环境变量
 
