@@ -48,7 +48,7 @@ import { LanguageSelect } from "@/components/LanguageSelect";
 const SettingCard = ({ icon: Icon, iconColor, title, desc, children }: any) => {
   useLocale();
   return (
-    <Card className="border border-border/40 shadow-sm bg-muted/10 backdrop-blur-sm rounded-2xl overflow-hidden">
+    <Card className="border border-border shadow-2xs bg-card rounded-2xl overflow-hidden">
       <CardHeader>
         <div className="flex items-center gap-2">
           <Icon className={`h-4 w-4 ${iconColor}`} />
@@ -538,12 +538,12 @@ export function GeneralTab({
             </HintBox>
           </SettingCard>
         ) : (
-          <Alert className="border-yellow-500/50 bg-yellow-500/10">
-            <AlertCircle className="h-4 w-4 text-yellow-600" />
-            <AlertTitle className="text-yellow-800">
+          <Alert className="border-amber-500/40 bg-amber-500/10 rounded-2xl">
+            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <AlertTitle className="text-amber-800 dark:text-amber-300">
               {t("自定义下载目录不可用")}
             </AlertTitle>
-            <AlertDescription className="text-yellow-700">
+            <AlertDescription className="text-amber-700 dark:text-amber-300/90">
               {t(
                 "当前浏览器将使用默认下载方式。移动端批量下载需逐个打开/保存文件。"
               )}

@@ -1,15 +1,20 @@
 "use client";
-import { t, useLocale } from "@/lib/i18n";
 
+import { t, useLocale } from "@/lib/i18n";
 import { useFileUIStore } from "@/stores/file";
 import { FileItem, FileType } from "@shared/types";
 import { getFileUrl } from "@/lib/api";
-import { shouldBlur, shouldLoadImage } from "@/lib/utils";
+import { shouldBlur, shouldLoadImage, cn } from "@/lib/utils";
 import { PhotoView } from "react-photo-view";
-import { cn } from "@/lib/utils";
 import { NsfwSign } from "../file-card/NsfwSign";
 import { useGeneralSettingsStore } from "@/stores/general-store";
 import { Image } from "lucide-react";
+import { useFileCardActions } from "../file-card/hooks";
+import { FileActions } from "../file-card/FileActions";
+import { FileDetailDialog } from "../file-card/FileDetailDialog";
+import { FileEditDialog } from "../file-card/FileEditDialog";
+import { ShareDialog } from "../file/share-dialog";
+import { FileTagBadge } from "../FileTagBadge";
 
 interface MasonryImageCardProps {
   file: FileItem;
@@ -20,8 +25,10 @@ export function MasonryImageCard({ file }: MasonryImageCardProps) {
   const { safeMode, imageLoadMode, dataSaverThreshold } =
     useGeneralSettingsStore();
   const { forceLoadFiles, addForceLoadFile } = useFileUIStore();
+  const actions = useFileCardActions(file);
+  const tags = file.metadata?.tags ?? [];
 
-  const blur = shouldBlur({ safeMode, tags: file.metadata?.tags ?? [] });
+  const blur = shouldBlur({ safeMode, tags });
   const shouldLoad = shouldLoadImage({
     fileType: FileType.Image,
     imageLoadMode,
@@ -30,10 +37,8 @@ export function MasonryImageCard({ file }: MasonryImageCardProps) {
   });
 
   const load = shouldLoad || forceLoadFiles.includes(file.name);
-
   const imageUrl = getFileUrl(file.name);
 
-  // 图片内容 - 让图片自然渲染，保持原始宽高比
   const imgContent = load ? (
     <img
       src={imageUrl}
@@ -41,40 +46,88 @@ export function MasonryImageCard({ file }: MasonryImageCardProps) {
       loading="lazy"
       decoding="async"
       className={cn(
-        "w-full h-auto transition-all duration-300",
+        "w-full h-auto block transition-all duration-300",
         blur && "blur-xl",
         !blur && "cursor-zoom-in"
       )}
     />
   ) : (
     <div
-      className="flex flex-col items-center justify-center w-full py-12 bg-secondary/10 text-muted-foreground gap-2 cursor-pointer hover:bg-secondary/20 transition-colors"
+      className="flex flex-col items-center justify-center w-full py-12 bg-muted/50 text-muted-foreground gap-2 cursor-pointer hover:bg-muted transition-colors"
       onClick={(e) => {
         e.stopPropagation();
         addForceLoadFile(file.name);
       }}
     >
-      <Image className="w-8 h-8 opacity-50" aria-label={t("点击加载图片")} />
-      <span className="text-xs opacity-50">{t("点击加载")}</span>
+      <Image className="w-7 h-7 opacity-60" aria-label={t("点击加载图片")} />
+      <span className="text-xs font-medium">{t("点击加载")}</span>
     </div>
   );
 
   return (
-    <div className="relative group rounded-xl overflow-hidden bg-glass-bg border border-glass-border">
-      {/* 实际图片（加载完成后显示） */}
-      {!blur && load ? (
-        <PhotoView src={imageUrl}>{imgContent}</PhotoView>
-      ) : (
-        imgContent
-      )}
+    <>
+      <div className="relative group rounded-2xl overflow-hidden bg-card border border-border shadow-2xs hover:shadow-md hover:border-primary/40 transition-all">
+        {!blur && load ? (
+          <PhotoView src={imageUrl}>{imgContent}</PhotoView>
+        ) : (
+          imgContent
+        )}
 
-      {/* NSFW 提示 */}
-      {blur && <NsfwSign />}
+        {blur && <NsfwSign />}
 
-      {/* 底部文件名悬浮 */}
-      <div className="absolute bottom-0 left-0 right-0 p-2 bg-linear-to-t from-black/70 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-        <p className="text-xs text-white truncate">{file.metadata?.fileName}</p>
+        {/* Top-right Quick Actions */}
+        <div className="absolute top-2.5 right-2.5 z-10">
+          <FileActions
+            overlay
+            onDownload={actions.handleDownload}
+            onDelete={actions.handleDelete}
+            onView={actions.handleView}
+            onEdit={actions.handleEdit}
+            onToggleLike={actions.handleToggleLike}
+            onCopyLink={actions.handleCopyLink}
+            onShowDetail={() => actions.setShowDetail(true)}
+            onShare={actions.handleShare}
+            isLiked={file.metadata?.liked || false}
+          />
+        </div>
+
+        {/* Bottom Info Overlay */}
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 p-2.5 bg-linear-to-t from-black/80 via-black/40 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-1 mb-1">
+              {tags.map((tag) => (
+                <FileTagBadge key={tag} tag={tag} forceDark />
+              ))}
+            </div>
+          )}
+          <p
+            className={cn(
+              "text-xs font-medium text-white truncate",
+              blur && "blur-xs"
+            )}
+          >
+            {file.metadata?.fileName}
+          </p>
+        </div>
       </div>
-    </div>
+
+      <FileDetailDialog
+        file={file}
+        open={actions.showDetail}
+        onOpenChange={actions.setShowDetail}
+      />
+      <FileEditDialog
+        file={file}
+        open={actions.showEdit}
+        onOpenChange={actions.setShowEdit}
+        onSuccess={actions.handleEditSuccess}
+      />
+      <ShareDialog
+        open={actions.showShare}
+        onOpenChange={actions.setShowShare}
+        fileKey={file.name}
+        fileName={file.metadata?.fileName}
+      />
+    </>
   );
 }

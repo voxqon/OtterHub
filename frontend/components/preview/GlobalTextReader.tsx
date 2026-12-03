@@ -89,16 +89,46 @@ export function GlobalTextReader() {
           if (e.target === e.currentTarget) minimize("text");
         }}
       >
-        <div className="relative w-[90vw] h-[80vh] max-w-4xl bg-background rounded-xl shadow-2xl flex flex-col overflow-hidden border m-4">
+        <div className="relative w-[calc(100%-2rem)] sm:w-[90vw] h-[82vh] max-w-4xl bg-card rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-border m-4">
           {/* Header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b shrink-0 bg-secondary/10">
-            <h3 className="font-semibold truncate pr-4 max-w-[60%]">
-              {activeFile.metadata?.fileName || t("文本查看器")}
-            </h3>
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-border shrink-0 bg-muted/40">
+            <div className="flex items-center gap-2.5 min-w-0 pr-4">
+              <FileText className="h-4 w-4 text-primary shrink-0" />
+              <h3 className="font-semibold text-sm truncate">
+                {activeFile.metadata?.fileName || t("文本查看器")}
+              </h3>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {content && !loading && !error && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 rounded-lg"
+                    onClick={handleCopy}
+                    title={t("复制内容")}
+                  >
+                    {copied ? (
+                      <CopyCheck className="h-4 w-4 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 rounded-lg"
+                    onClick={handleDownload}
+                    title={t("下载文件")}
+                  >
+                    <Download className="h-4 w-4" />
+                  </Button>
+                </>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
+                className="h-8 w-8 rounded-lg"
                 onClick={() => minimize("text")}
                 title={t("最小化")}
               >
@@ -107,6 +137,7 @@ export function GlobalTextReader() {
               <Button
                 variant="ghost"
                 size="icon"
+                className="h-8 w-8 rounded-lg"
                 onClick={() => close("text")}
                 title={t("关闭")}
               >
@@ -116,35 +147,8 @@ export function GlobalTextReader() {
           </div>
 
           {/* Content Area */}
-          <div className="flex-1 w-full overflow-hidden flex flex-col relative bg-background group">
-            {content && !loading && !error && (
-              <div className="absolute top-4 right-6 z-10 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8 bg-background/80 backdrop-blur-sm shadow-sm transition-colors"
-                  onClick={handleCopy}
-                  title={t("复制内容")}
-                >
-                  {copied ? (
-                    <CopyCheck className="h-4 w-4 text-green-500" />
-                  ) : (
-                    <Copy className="h-4 w-4" />
-                  )}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8 bg-background/80 backdrop-blur-sm shadow-sm transition-colors"
-                  onClick={handleDownload}
-                  title={t("下载文件")}
-                >
-                  <Download className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-
-            <div className="flex-1 w-full overflow-auto p-6 scrollbar-thin scrollbar-thumb-secondary">
+          <div className="flex-1 w-full overflow-hidden flex flex-col relative bg-background">
+            <div className="flex-1 w-full overflow-auto p-5 sm:p-6 custom-scrollbar">
               {loading ? (
                 <div className="flex h-full items-center justify-center text-muted-foreground">
                   <span className="animate-pulse">{t("加载中...")}</span>

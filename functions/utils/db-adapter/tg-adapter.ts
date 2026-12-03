@@ -1,6 +1,7 @@
 import { BaseAdapter } from "./base-adapter";
 import type { FileRecord } from ".";
 import { createChunkStream } from "./chunk-stream";
+import { byteWindow } from "./byte-window";
 import { failResponse } from "@utils/response";
 import { encodeContentDisposition } from "../common";
 import { buildKeyId, getFileIdFromKey, getContentTypeByExt } from "../file";
@@ -36,6 +37,7 @@ import { kvGetJSON } from "@utils/kv";
 import { CF } from "types";
 import { chunkReceiptKey, getStoredChunks } from "../chunk-upload";
 import { extractKeyFromTrash } from "./shared-utils";
+import { UploadRateLimitError } from "../upload-error";
 
 // Telegram存储适配器实现
 export class TGAdapter extends BaseAdapter {
@@ -295,6 +297,19 @@ export class TGAdapter extends BaseAdapter {
       const ext = key.substring(key.lastIndexOf(".") + 1);
       const contentType = getContentTypeByExt(ext);
 
+      const requestedRange = req?.headers.get("If-Range")
+        ? null
+        : (req?.headers.get("Range") ?? null);
+      const range = parseRangeHeader(requestedRange, metadata.fileSize);
+      if (requestedRange && !range && metadata.fileSize > 0) {
+        return new Response(null, {
+          status: 416,
+          headers: { "Content-Range": `bytes */${metadata.fileSize}` },
+        });
+      }
+      const upstreamRange = range
+        ? `bytes=${range.start}-${range.end}`
+        : requestedRange;
       let filePath = await this.getCachedTgFilePath(fileId);
       if (!filePath) {
         return failResponse(`File not found for key: ${key}`, 404);
@@ -309,17 +324,16 @@ export class TGAdapter extends BaseAdapter {
       headers.set("Cache-Control", "public, max-age=3600");
       headers.set("Accept-Ranges", "bytes");
 
-      const range = req?.headers.get("Range") || null;
-
       const fetchFromTg = async (currentFilePath: string) => {
         const tgUrl = buildTgFileUrl(
           this.env.TG_BOT_TOKEN,
           currentFilePath,
           this.env.TG_API_BASE_URL
         );
-        return range
-          ? fetch(tgUrl, { headers: { Range: range } })
-          : fetch(tgUrl);
+        return fetch(tgUrl, {
+          signal: req?.signal,
+          headers: upstreamRange ? { Range: upstreamRange } : undefined,
+        });
       };
 
       let tgResp = await fetchFromTg(filePath);
@@ -340,7 +354,25 @@ export class TGAdapter extends BaseAdapter {
         tgResp = await fetchFromTg(filePath);
       }
 
-      if (range) {
+      if (range && tgResp.ok && tgResp.body) {
+        const contentRange = `bytes ${range.start}-${range.end}/${metadata.fileSize}`;
+        const length = range.end - range.start + 1;
+        if (
+          tgResp.status === 206 &&
+          tgResp.headers.get("Content-Range") !== contentRange
+        ) {
+          await tgResp.body.cancel();
+          return failResponse("Invalid upstream range", 502);
+        }
+        headers.set("Content-Range", contentRange);
+        headers.set("Content-Length", String(length));
+        const body =
+          tgResp.status === 200
+            ? byteWindow(tgResp.body, range.start, length)
+            : tgResp.body;
+        return new Response(body, { status: 206, headers });
+      }
+      if (upstreamRange) {
         const contentRange = tgResp.headers.get("Content-Range");
         const contentLength = tgResp.headers.get("Content-Length");
 
@@ -400,11 +432,11 @@ export class TGAdapter extends BaseAdapter {
     const { sortedChunks, totalSize } = sortChunksAndCalculateSize(chunks);
 
     // 解析 Range 请求
-    const rangeResult = parseRangeHeader(
-      req?.headers.get("Range") || null,
-      totalSize
-    );
-    if (req?.headers.has("Range") && !rangeResult) {
+    const requestedRange = req?.headers.get("If-Range")
+      ? null
+      : (req?.headers.get("Range") ?? null);
+    const rangeResult = parseRangeHeader(requestedRange, totalSize);
+    if (requestedRange !== null && !rangeResult) {
       return new Response(null, {
         status: 416,
         headers: { "Content-Range": `bytes */${totalSize}` },
@@ -426,14 +458,17 @@ export class TGAdapter extends BaseAdapter {
       start,
       end,
       async (chunk, range, signal) => {
+        const full = range.offset === 0 && range.length === chunk.size;
+        const rangeEnd = range.offset + range.length - 1;
         const fetchChunk = async (forceRefresh = false) => {
           const filePath = await getFilePath(chunk.file_id, forceRefresh);
+          signal.throwIfAborted();
           if (!filePath) throw new Error(`Missing chunk ${chunk.idx}`);
           return fetch(buildTgFileUrl(botToken, filePath, apiBaseUrl), {
             signal,
-            headers: {
-              Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
-            },
+            headers: full
+              ? undefined
+              : { Range: `bytes=${range.offset}-${rangeEnd}` },
           });
         };
         let response = await fetchChunk();
@@ -445,11 +480,23 @@ export class TGAdapter extends BaseAdapter {
           await response.body?.cancel();
           throw new Error(`Failed to fetch chunk ${chunk.idx}`);
         }
+        if (!full && response.status === 200)
+          return byteWindow(response.body, range.offset, range.length);
+        if (
+          (full && response.status !== 200) ||
+          (!full &&
+            (response.status !== 206 ||
+              response.headers.get("Content-Range") !==
+                `bytes ${range.offset}-${rangeEnd}/${chunk.size}`))
+        ) {
+          await response.body.cancel();
+          throw new Error(`Invalid upstream range for chunk ${chunk.idx}`);
+        }
         return response.body;
       }
     );
 
-    const hasRange = Boolean(req?.headers.get("Range"));
+    const hasRange = rangeResult !== null;
 
     return new Response(stream, {
       status: hasRange ? 206 : 200,
@@ -530,107 +577,75 @@ export class TGAdapter extends BaseAdapter {
     return { isDeleted: true };
   }
 
-  // https://core.telegram.org/bots/api#sending-files
   private async sendToTelegram(
     formData: FormData,
-    apiEndpoint: string,
-    retryCount = 3,
-    deadline = Date.now() + 120_000
+    apiEndpoint: string
   ): Promise<ApiResponse<any>> {
-    const apiUrl = buildTgApiUrl(
-      this.env.TG_BOT_TOKEN,
-      apiEndpoint,
-      this.env.TG_API_BASE_URL
-    );
-
-    try {
-      const response = await fetch(apiUrl, {
-        method: "POST",
-        body: formData,
-        signal: AbortSignal.timeout(
-          Math.max(1, Math.min(60_000, deadline - Date.now()))
-        ),
-      });
-      const responseData = await response.json().catch(() => ({}));
-
-      if (response.ok && responseData.ok) {
-        return { success: true, data: responseData };
-      }
-
-      const attempt = 3 - retryCount;
-      const backoffMs = Math.min(30000, Math.pow(2, attempt) * 1000);
-      const retryAfterSec =
-        typeof responseData?.parameters?.retry_after === "number"
-          ? responseData.parameters.retry_after
-          : undefined;
-      const waitMs =
-        retryAfterSec !== undefined
-          ? Math.max(backoffMs, retryAfterSec * 1000)
-          : backoffMs;
-
-      const isPhotoFallback =
-        apiEndpoint === "sendPhoto" && response.status === 400;
-      const transient = response.status === 429 || response.status >= 500;
-      if (
-        (!transient && !isPhotoFallback) ||
-        waitMs > 30_000 ||
-        Date.now() + waitMs >= deadline
-      ) {
+    let retriedRateLimit = false;
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      let response: Response;
+      let data;
+      try {
+        response = await fetch(
+          buildTgApiUrl(
+            this.env.TG_BOT_TOKEN,
+            apiEndpoint,
+            this.env.TG_API_BASE_URL
+          ),
+          {
+            method: "POST",
+            body: formData,
+            signal: AbortSignal.timeout(
+              Math.max(1, Math.min(60_000, deadline - Date.now()))
+            ),
+          }
+        );
+        data = await response.json().catch(() => null);
+      } catch {
         return {
           success: false,
-          message: `Upload to Telegram failed: ${responseData.description || response.status}`,
+          message: "Telegram upload outcome is unknown",
         };
       }
-      if (retryCount > 0) {
-        // 图片类型特殊处理：转为文档方式重试
-        if (isPhotoFallback) {
-          const newFormData = new FormData();
-          newFormData.append("chat_id", formData.get("chat_id") as string);
-          newFormData.append("document", formData.get("photo") as File);
-          await new Promise((resolve) => setTimeout(resolve, waitMs));
-          return await this.sendToTelegram(
-            newFormData,
-            "sendDocument",
-            retryCount - 1,
-            deadline
-          );
-        }
-        // 其他类型直接重试
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-        return await this.sendToTelegram(
-          formData,
-          apiEndpoint,
-          retryCount - 1,
-          deadline
-        );
-      }
+      if (response.ok && data?.ok) return { success: true, data };
 
-      return {
-        success: false,
-        message: `Upload to Telegram failed: ${
-          responseData.description || "Unknown error"
-        }`,
-      };
-    } catch (error: any) {
       if (
-        retryCount > 0 &&
-        Date.now() + Math.pow(2, 3 - retryCount) * 1000 < deadline
+        response.status === 429 &&
+        data?.ok === false &&
+        (data.error_code === 429 || data.parameters?.retry_after !== undefined)
       ) {
-        const attempt = 3 - retryCount;
-        const backoffMs = Math.min(30000, Math.pow(2, attempt) * 1000);
-        await new Promise((resolve) => setTimeout(resolve, backoffMs));
-        return await this.sendToTelegram(
-          formData,
-          apiEndpoint,
-          retryCount - 1,
-          deadline
-        );
+        const advertised = data.parameters?.retry_after;
+        const seconds =
+          Number.isSafeInteger(advertised) && advertised > 0 ? advertised : 1;
+        if (
+          retriedRateLimit ||
+          seconds > 2 ||
+          Date.now() + seconds * 1000 >= deadline
+        )
+          throw new UploadRateLimitError(seconds);
+        retriedRateLimit = true;
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+        continue;
+      }
+      if (
+        apiEndpoint === "sendPhoto" &&
+        response.status === 400 &&
+        data?.ok === false
+      ) {
+        const document = new FormData();
+        document.append("chat_id", formData.get("chat_id") as string);
+        document.append("document", formData.get("photo") as File);
+        formData = document;
+        apiEndpoint = "sendDocument";
+        continue;
       }
       return {
         success: false,
-        message: `Network error occurred: ${
-          error.message || "Unknown network error"
-        }`,
+        message:
+          response.status >= 500 || response.ok
+            ? "Telegram upload outcome is unknown"
+            : `Telegram rejected the upload (${response.status})`,
       };
     }
   }

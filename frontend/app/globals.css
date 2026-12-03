@@ -4,79 +4,83 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(0.985 0.008 240);
-  --foreground: oklch(0.2 0.02 240);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.02 240);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.02 240);
-  --primary: oklch(0.62 0.19 165);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.96 0.015 240);
-  --secondary-foreground: oklch(0.25 0.02 240);
-  --muted: oklch(0.95 0.015 240);
-  --muted-foreground: oklch(0.48 0.02 240);
-  --accent: oklch(0.62 0.19 165);
-  --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.6 0.2 25);
-  --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.91 0.015 240);
-  --input: oklch(0.91 0.015 240);
-  --ring: oklch(0.62 0.19 165);
-  --glass-bg: rgba(255, 255, 255, 0.75);
-  --glass-border: rgba(0, 0, 0, 0.06);
-  --radius: 0.875rem;
-  --sidebar: oklch(0.98 0.01 240);
-  --sidebar-foreground: oklch(0.25 0.02 240);
-  --sidebar-primary: oklch(0.62 0.19 165);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.95 0.02 240);
-  --sidebar-accent-foreground: oklch(0.25 0.02 240);
-  --sidebar-border: oklch(0.9 0.02 240);
-  --sidebar-ring: oklch(0.62 0.19 165);
-  --gradient-from: #edf8f5;
-  --gradient-via: #f1f5f9;
-  --gradient-to: #e8f3f8;
+  --background: oklch(0.968 0.005 85);
+  --foreground: oklch(0.205 0.018 220);
+  --card: oklch(0.995 0.002 90);
+  --card-foreground: oklch(0.205 0.018 220);
+  --popover: oklch(0.995 0.002 90);
+  --popover-foreground: oklch(0.205 0.018 220);
+  --primary: oklch(0.52 0.135 174);
+  --primary-foreground: oklch(0.99 0.002 180);
+  --secondary: oklch(0.935 0.008 85);
+  --secondary-foreground: oklch(0.24 0.018 220);
+  --muted: oklch(0.94 0.006 85);
+  --muted-foreground: oklch(0.47 0.015 220);
+  --accent: oklch(0.58 0.145 168);
+  --accent-foreground: oklch(0.99 0.002 180);
+  --destructive: oklch(0.57 0.205 26);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.89 0.008 85);
+  --input: oklch(0.89 0.008 85);
+  --ring: oklch(0.52 0.135 174);
+  --glass-bg: rgba(252, 251, 247, 0.86);
+  --glass-border: rgba(30, 42, 46, 0.09);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.985 0.004 85);
+  --sidebar-foreground: oklch(0.22 0.018 220);
+  --sidebar-primary: oklch(0.52 0.135 174);
+  --sidebar-primary-foreground: oklch(0.99 0.002 180);
+  --sidebar-accent: oklch(0.935 0.008 85);
+  --sidebar-accent-foreground: oklch(0.22 0.018 220);
+  --sidebar-border: oklch(0.9 0.008 85);
+  --sidebar-ring: oklch(0.52 0.135 174);
+  --gradient-from: #f5f4ef;
+  --gradient-via: #f0f4f2;
+  --gradient-to: #e8f1ee;
 }
 
 .dark {
-  --background: oklch(0.09 0.02 245);
-  --foreground: oklch(0.98 0 0);
-  --card: oklch(0.13 0.02 245);
-  --card-foreground: oklch(0.98 0 0);
-  --popover: oklch(0.13 0.02 245);
-  --popover-foreground: oklch(0.98 0 0);
-  --primary: oklch(0.68 0.17 165);
-  --primary-foreground: oklch(0.1 0.02 245);
-  --secondary: oklch(0.19 0.02 245);
-  --secondary-foreground: oklch(0.98 0 0);
-  --muted: oklch(0.18 0.02 245);
-  --muted-foreground: oklch(0.65 0.01 240);
-  --accent: oklch(0.68 0.17 165);
-  --accent-foreground: oklch(0.1 0.02 245);
-  --destructive: oklch(0.577 0.245 27.325);
+  --background: oklch(0.145 0.012 220);
+  --foreground: oklch(0.945 0.006 90);
+  --card: oklch(0.185 0.013 220);
+  --card-foreground: oklch(0.945 0.006 90);
+  --popover: oklch(0.195 0.014 220);
+  --popover-foreground: oklch(0.945 0.006 90);
+  --primary: oklch(0.71 0.135 172);
+  --primary-foreground: oklch(0.13 0.02 190);
+  --secondary: oklch(0.235 0.014 220);
+  --secondary-foreground: oklch(0.93 0.006 90);
+  --muted: oklch(0.22 0.012 220);
+  --muted-foreground: oklch(0.67 0.012 215);
+  --accent: oklch(0.71 0.135 172);
+  --accent-foreground: oklch(0.13 0.02 190);
+  --destructive: oklch(0.62 0.21 25);
   --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.24 0.02 245);
-  --input: oklch(0.24 0.02 245);
-  --ring: oklch(0.68 0.17 165);
-  --glass-bg: rgba(16, 23, 38, 0.65);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --sidebar: oklch(0.13 0.02 245);
-  --sidebar-foreground: oklch(0.98 0 0);
-  --sidebar-primary: oklch(0.68 0.17 165);
-  --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.19 0.02 245);
-  --sidebar-accent-foreground: oklch(0.98 0 0);
-  --sidebar-border: oklch(0.24 0.02 245);
-  --sidebar-ring: oklch(0.68 0.17 165);
-  --gradient-from: #08111e;
-  --gradient-via: #0c1a2e;
-  --gradient-to: #0c2a2b;
+  --border: oklch(0.275 0.014 220);
+  --input: oklch(0.275 0.014 220);
+  --ring: oklch(0.71 0.135 172);
+  --glass-bg: rgba(24, 30, 34, 0.84);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --sidebar: oklch(0.165 0.013 220);
+  --sidebar-foreground: oklch(0.94 0.006 90);
+  --sidebar-primary: oklch(0.71 0.135 172);
+  --sidebar-primary-foreground: oklch(0.13 0.02 190);
+  --sidebar-accent: oklch(0.235 0.014 220);
+  --sidebar-accent-foreground: oklch(0.94 0.006 90);
+  --sidebar-border: oklch(0.255 0.014 220);
+  --sidebar-ring: oklch(0.71 0.135 172);
+  --gradient-from: #12171a;
+  --gradient-via: #151c20;
+  --gradient-to: #132121;
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-sans:
+    "Geist", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono:
+    "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -126,7 +130,7 @@
   * {
     @apply border-border outline-ring/50;
   }
-  
+
   /* 移动端（触控设备）：隐藏滚动条，使用系统 overlay 模式，不占位不留黑线 */
   @media (pointer: coarse) {
     html {
@@ -142,8 +146,8 @@
     }
 
     html::-webkit-scrollbar {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
     }
 
     html::-webkit-scrollbar-track {
@@ -151,21 +155,43 @@
     }
 
     html::-webkit-scrollbar-thumb {
-    background-color: var(--muted-foreground);
+      background-color: color-mix(
+        in oklab,
+        var(--muted-foreground) 45%,
+        transparent
+      );
       border-radius: 9999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
     }
 
     html::-webkit-scrollbar-thumb:hover {
-      background-color: var(--foreground);
+      background-color: var(--muted-foreground);
     }
   }
-  
+
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   .custom-scrollbar {
     scrollbar-width: thin;
+  }
+
+  .vault-grid-pattern {
+    background-image:
+      linear-gradient(
+        to right,
+        color-mix(in oklab, var(--border) 42%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        color-mix(in oklab, var(--border) 42%, transparent) 1px,
+        transparent 1px
+      );
+    background-size: 36px 36px;
   }
 }
 

@@ -104,57 +104,49 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
-        className="w-full max-w-[95vw] sm:max-w-[95vw] md:max-w-[90vw] h-[90vh] flex flex-col p-0 gap-0 overflow-hidden bg-background/95 backdrop-blur-2xl border-border shadow-2xl rounded-2xl"
+        className="w-full max-w-[95vw] sm:max-w-[92vw] lg:max-w-5xl h-[88vh] flex flex-col p-0 gap-0 overflow-hidden bg-background border-border shadow-2xl rounded-2xl"
       >
-        <DialogHeader className="px-6 py-4 border-b border-border/40 bg-muted/20">
-          <div className="flex items-center gap-4">
-            <div className="p-2 rounded-xl bg-primary/10 shadow-inner">
-              <Settings className="h-4 w-4 text-primary animate-spin-slow" />
+        <DialogHeader className="px-6 py-4 border-b border-border bg-card/60">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-primary/10 text-primary">
+              <Settings className="h-4 w-4" />
             </div>
-            <div>
-              <DialogTitle className="text-lg font-bold tracking-tight">
-                {t("系统设置")}
-              </DialogTitle>
-            </div>
+            <DialogTitle className="text-base font-bold tracking-tight">
+              {t("系统设置")}
+            </DialogTitle>
           </div>
         </DialogHeader>
 
         <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
           {/* 左侧侧边栏 / 顶部菜单 (移动端) */}
-          <aside className="w-full md:w-20 lg:w-52 border-b md:border-b-0 md:border-r border-border/40 bg-muted/5 flex flex-row md:flex-col p-2 px-4 md:p-2 lg:p-4 gap-2 overflow-x-auto md:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
+          <aside className="w-full md:w-48 lg:w-56 border-b md:border-b-0 md:border-r border-border bg-sidebar/70 flex flex-row md:flex-col p-2.5 md:p-3 gap-1.5 overflow-x-auto md:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
             {menuItems.map((item) => (
               <button
                 key={item.id}
                 title={item.label}
                 onClick={() => handleTabChange(item.id)}
                 className={cn(
-                  "flex items-center rounded-xl text-xs md:text-sm font-semibold transition-all group relative overflow-hidden shrink-0",
-                  "gap-2 md:gap-0 lg:gap-3",
-                  "px-3 md:px-0 lg:px-4",
-                  "py-2 md:py-4 lg:py-3",
-                  "justify-center lg:justify-start w-auto md:w-full",
+                  "flex items-center rounded-xl text-xs sm:text-sm font-medium transition-all group relative shrink-0 gap-2.5 px-3.5 py-2.5 justify-start w-auto md:w-full cursor-pointer",
                   activeTab === item.id
-                    ? "bg-primary text-primary-foreground shadow-lg shadow-primary/20 scale-[1.02]"
+                    ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
                 <item.icon
                   className={cn(
-                    "h-4 w-4 transition-transform group-hover:scale-110",
+                    "h-4 w-4 shrink-0 transition-transform group-hover:scale-105",
                     activeTab === item.id
                       ? "text-primary-foreground"
                       : item.color
                   )}
                 />
-                <span className="whitespace-nowrap md:hidden lg:inline">
-                  {item.label}
-                </span>
+                <span className="whitespace-nowrap">{item.label}</span>
               </button>
             ))}
           </aside>
 
           {/* 右侧内容区 */}
-          <main className="flex-1 p-4 md:p-8 overflow-hidden flex flex-col bg-background/50">
+          <main className="flex-1 p-4 sm:p-6 md:p-8 overflow-hidden flex flex-col bg-background">
             <div className="flex-1 min-h-0">
               {activeTab === SettingTab.Wallpaper && <WallpaperTab />}
               {activeTab === SettingTab.General && (

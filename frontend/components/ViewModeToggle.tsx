@@ -1,29 +1,30 @@
-"use client"
+"use client";
 
-import { Grid3x3, LayoutTemplate, List } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { useFileDataStore } from "@/stores/file"
-import { useFileUIStore } from "@/stores/file"
-import { cn } from "@/lib/utils"
-import { ViewMode } from "@/lib/types"
-import { FileType } from "@shared/types"
+import { Grid3x3, LayoutTemplate, List } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useFileDataStore } from "@/stores/file";
+import { useFileUIStore } from "@/stores/file";
+import { cn } from "@/lib/utils";
+import { ViewMode } from "@/lib/types";
+import { FileType } from "@shared/types";
 
 export function ViewModeToggle() {
-  const { viewMode, setViewMode } = useFileUIStore()
-  const activeType = useFileDataStore((state) => state.activeType)
+  const { viewMode, setViewMode } = useFileUIStore();
+  const activeType = useFileDataStore((state) => state.activeType);
 
   return (
-    <div className="flex items-center gap-1 p-1 rounded-xl bg-secondary/30 border border-glass-border/70 backdrop-blur-md">
+    <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-card border border-border shadow-2xs">
       {activeType === FileType.Image && (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setViewMode(ViewMode.Masonry)}
+          aria-label="Masonry"
           className={cn(
             "h-7.5 px-2.5 rounded-lg transition-all duration-200",
             viewMode === ViewMode.Masonry
-              ? "bg-primary text-primary-foreground shadow-xs shadow-primary/25 hover:bg-primary/90 hover:text-primary-foreground"
-              : "text-foreground/60 hover:text-foreground hover:bg-secondary/60",
+              ? "bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90 hover:text-primary-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
           )}
         >
           <LayoutTemplate className="h-3.5 w-3.5" />
@@ -33,11 +34,12 @@ export function ViewModeToggle() {
         variant="ghost"
         size="sm"
         onClick={() => setViewMode(ViewMode.Grid)}
+        aria-label="Grid"
         className={cn(
           "h-7.5 px-2.5 rounded-lg transition-all duration-200",
           viewMode === ViewMode.Grid
-            ? "bg-primary text-primary-foreground shadow-xs shadow-primary/25 hover:bg-primary/90 hover:text-primary-foreground"
-            : "text-foreground/60 hover:text-foreground hover:bg-secondary/60",
+            ? "bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90 hover:text-primary-foreground"
+            : "text-muted-foreground hover:text-foreground hover:bg-muted"
         )}
       >
         <Grid3x3 className="h-3.5 w-3.5" />
@@ -47,15 +49,16 @@ export function ViewModeToggle() {
         variant="ghost"
         size="sm"
         onClick={() => setViewMode(ViewMode.List)}
+        aria-label="List"
         className={cn(
           "h-7.5 px-2.5 rounded-lg transition-all duration-200",
           viewMode === ViewMode.List
-            ? "bg-primary text-primary-foreground shadow-xs shadow-primary/25 hover:bg-primary/90 hover:text-primary-foreground"
-            : "text-foreground/60 hover:text-foreground hover:bg-secondary/60",
+            ? "bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90 hover:text-primary-foreground"
+            : "text-muted-foreground hover:text-foreground hover:bg-muted"
         )}
       >
         <List className="h-3.5 w-3.5" />
       </Button>
     </div>
-  )
+  );
 }

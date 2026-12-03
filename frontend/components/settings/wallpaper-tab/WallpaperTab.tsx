@@ -267,7 +267,7 @@ export function WallpaperTab() {
                 <Settings2 className="h-3 w-3" /> {t("过滤与偏好")}
               </div>
               {!activeSource.requiresApiKey && (
-                <span className="text-[9px] text-emerald-500/80 normal-case bg-emerald-500/5 px-1.5 py-0.5 rounded border border-emerald-500/10">
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 normal-case bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
                   {t("无需 API Key")}
                 </span>
               )}

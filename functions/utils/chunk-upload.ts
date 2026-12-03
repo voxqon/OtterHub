@@ -46,7 +46,8 @@ export async function verifyChunkReceipt(
 export async function getStoredChunks(
   kv: KVNamespace,
   key: string,
-  value: string | null
+  value: string | null,
+  metadata?: FileMetadata
 ): Promise<UploadedChunk[]> {
   const chunks = new Map<number, UploadedChunk>(
     (value ? (JSON.parse(value) as Chunk[]) : []).map((chunk) => [
@@ -54,6 +55,13 @@ export async function getStoredChunks(
       chunk,
     ])
   );
+  if (
+    metadata?.chunkInfo &&
+    chunks.size === metadata.chunkInfo.total &&
+    metadata.chunkInfo.uploadedIndices.length === chunks.size
+  ) {
+    return [...chunks.values()].sort((a, b) => a.idx - b.idx);
+  }
   const records = await kv.list({
     prefix: chunkReceiptPrefix(key),
     limit: 1000,
@@ -77,8 +85,13 @@ export async function finalizeUpload(
   const chunks = new Map<number, UploadedChunk>(
     existing.map((chunk) => [chunk.idx, chunk])
   );
-  for (const chunk of uploadedChunks) chunks.set(chunk.idx, chunk);
   const total = metadata.chunkInfo.total;
+  const completed =
+    existing.length === total &&
+    metadata.chunkInfo.uploadedIndices.length === total;
+  if (!completed) {
+    for (const chunk of uploadedChunks) chunks.set(chunk.idx, chunk);
+  }
   const sorted = [...chunks.values()].sort((a, b) => a.idx - b.idx);
   if (sorted.length !== total) throw new Error("Incomplete upload");
   for (let index = 0; index < total; index++) {
@@ -91,11 +104,7 @@ export async function finalizeUpload(
       throw new Error("Invalid chunk manifest");
     }
   }
-  if (
-    existing.length === total &&
-    metadata.chunkInfo.uploadedIndices.length === total
-  )
-    return metadata;
+  if (completed) return metadata;
   const completedMetadata: FileMetadata = {
     ...metadata,
     thumbUrl:

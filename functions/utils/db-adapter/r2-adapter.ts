@@ -9,7 +9,7 @@ import {
   getContentTypeByExt,
   getFileTypeByMimeOrExt,
 } from "../file";
-import { Chunk, FileMetadata, FileType } from "@shared/types";
+import { Chunk, FileMetadata, MAX_CHUNK_NUM } from "@shared/types";
 import {
   extractKeyFromTrash,
   parseRangeHeader,
@@ -100,11 +100,25 @@ export class R2Adapter extends BaseAdapter {
     const bucket = this.env[this.bucketName];
     const chunkId = this.getTempChunkId(parentKey, chunkIndex);
 
-    await bucket.put(chunkId, chunkFile, {
+    const stored = await bucket.put(chunkId, chunkFile, {
+      // A stale KV receipt or a lost KV write must not overwrite a chunk
+      // already accepted by R2 under this upload key and index.
+      onlyIf: new Headers({ "If-None-Match": "*" }),
       httpMetadata: {
         contentType: (chunkFile as any).type || "application/octet-stream",
       },
     });
+    if (stored === null) {
+      const existing = await bucket.head(chunkId);
+      if (
+        !existing ||
+        existing.size !==
+          (chunkFile instanceof Uint8Array
+            ? chunkFile.byteLength
+            : chunkFile.size)
+      )
+        throw new Error("Stored chunk size does not match");
+    }
 
     return chunkId;
   }
@@ -124,11 +138,17 @@ export class R2Adapter extends BaseAdapter {
   ): Promise<Response> {
     try {
       const r2Key = extractKeyFromTrash(key);
-      const range = req?.headers.get("Range");
-      const object = await this.env[this.bucketName].get(
+      let range = req?.headers.get("Range");
+      let object = await this.env[this.bucketName].get(
         r2Key,
         range ? { range: req!.headers } : undefined
       );
+      const ifRange = req?.headers.get("If-Range");
+      if (object && range && ifRange && ifRange !== object.httpEtag) {
+        await object.body?.cancel();
+        range = null;
+        object = await this.env[this.bucketName].get(r2Key);
+      }
       if (!object) {
         console.error(`[getSingleFile] File not found in R2: ${r2Key}`);
         return failResponse(`File not found for key: ${key}`, 404);
@@ -145,7 +165,10 @@ export class R2Adapter extends BaseAdapter {
 
       const size = object.size;
       const item = existingItem ?? (await this.getFileMetadataWithValue(key));
-      if (!item) return failResponse("Metadata not found", 404);
+      if (!item) {
+        await object.body?.cancel();
+        return failResponse("Metadata not found", 404);
+      }
       headers.set(
         "Content-Disposition",
         encodeContentDisposition(item.metadata.fileName, false)
@@ -170,14 +193,6 @@ export class R2Adapter extends BaseAdapter {
       }
 
       headers.set("Content-Length", String(size));
-      // 获取元数据以获取原始文件名
-      const { metadata } = item;
-
-      headers.set(
-        "Content-Disposition",
-        encodeContentDisposition(metadata.fileName, false)
-      );
-
       return new Response(object.body, { status: 200, headers });
     } catch (error) {
       console.error(`[getSingleFile] Error:`, error);
@@ -232,11 +247,11 @@ export class R2Adapter extends BaseAdapter {
       headers.set("Accept-Ranges", "bytes");
 
       // 处理 Range 请求（使用通用工具函数）
-      const rangeResult = parseRangeHeader(
-        req?.headers.get("Range") || null,
-        totalSize
-      );
-      if (req?.headers.has("Range") && !rangeResult) {
+      const requestedRange = req?.headers.get("If-Range")
+        ? null
+        : (req?.headers.get("Range") ?? null);
+      const rangeResult = parseRangeHeader(requestedRange, totalSize);
+      if (requestedRange !== null && !rangeResult) {
         return new Response(null, {
           status: 416,
           headers: { "Content-Range": `bytes */${totalSize}` },
@@ -306,16 +321,30 @@ export class R2Adapter extends BaseAdapter {
         }
       }
 
-      // 删除所有分片
-      if (chunks.length > 0) {
-        const deletePromises = chunks.map((chunk) =>
-          this.env[this.bucketName].delete(chunk.file_id)
-        );
-        await Promise.all(deletePromises);
+      const originalKey = extractKeyFromTrash(key);
+      const objectKeys = new Set([
+        originalKey,
+        ...chunks.map((chunk) => chunk.file_id),
+      ]);
+      // A partial upload may have reached R2 before its receipt reached KV.
+      // On explicit permanent deletion, include its deterministic object keys.
+      if (
+        item?.metadata.chunkInfo &&
+        chunks.length < item.metadata.chunkInfo.total
+      ) {
+        const { total } = item.metadata.chunkInfo;
+        if (
+          Number.isSafeInteger(total) &&
+          total > 0 &&
+          total <= MAX_CHUNK_NUM
+        ) {
+          for (let index = 0; index < total; index++)
+            objectKeys.add(this.getTempChunkId(originalKey, index));
+        }
       }
-
-      // 删除主文件
-      await this.env[this.bucketName].delete(extractKeyFromTrash(key));
+      const bucket = this.env[this.bucketName];
+      if (objectKeys.size === 1) await bucket.delete(originalKey);
+      else await bucket.delete([...objectKeys]);
 
       // 从KV存储中删除文件信息
       await this.env[this.kvName].delete(key);

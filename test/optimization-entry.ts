@@ -15,4 +15,8 @@ export { FileType, FileTag, MAX_CHUNK_SIZE } from "../shared/src/types";
 export { createChunkStream } from "../functions/utils/db-adapter/chunk-stream";
 export { parseRangeHeader } from "../functions/utils/db-adapter/shared-utils";
 export { createUploadQueue } from "../frontend/lib/api/upload-queue";
+export {
+  fileFingerprint,
+  runChunkUpload,
+} from "../frontend/lib/api/resumable-upload";
 export { getSafeRedirectPath } from "../frontend/lib/utils/common";

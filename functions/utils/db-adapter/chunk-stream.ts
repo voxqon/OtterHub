@@ -25,6 +25,7 @@ export function createChunkStream(
   const abort = new AbortController();
   let index = 0;
   let cancelled = false;
+  let remaining = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const source = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -34,9 +35,14 @@ export function createChunkStream(
             const result = await reader.read();
             if (cancelled) return;
             if (!result.done) {
+              if (result.value.byteLength > remaining)
+                throw new Error("Chunk exceeded its declared range");
+              remaining -= result.value.byteLength;
               controller.enqueue(result.value);
               return;
             }
+            if (remaining)
+              throw new Error("Chunk ended before its declared range");
             reader.releaseLock();
             reader = undefined;
           }
@@ -45,6 +51,7 @@ export function createChunkStream(
             return;
           }
           const next = ranges[index++];
+          remaining = next.range.length;
           const body = await open(next.chunk, next.range, abort.signal);
           if (cancelled) {
             await body.cancel();

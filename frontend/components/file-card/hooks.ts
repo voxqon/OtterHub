@@ -5,21 +5,14 @@ import {
   useFileDataStore,
   useFileUIStore,
 } from "@/stores/file";
-import {
-  getFileTypeFromKey,
-  downloadFile,
-  getMissingChunkIndices,
-  processBatch,
-} from "@/lib/utils";
+import { getFileTypeFromKey, downloadFile } from "@/lib/utils";
 import {
   getFileDownloadUrl,
   getFileUrl,
   moveToTrash,
   toggleLike,
-  uploadChunk,
-  completeChunkUpload,
-  getUploadChunkProgress,
 } from "@/lib/api";
+import { runChunkUpload } from "@/lib/api/resumable-upload";
 import { binaryExtensions, DIRECT_DOWNLOAD_LIMIT } from "@/lib/types";
 import { toast } from "sonner";
 import { shouldBlur } from "@/lib/utils";
@@ -209,7 +202,8 @@ export function useFileCardActions(file: FileItem) {
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const selectedFile = e.target.files?.[0];
-    if (!selectedFile || !isIncompleteUpload) return;
+    e.target.value = "";
+    if (!selectedFile || !isIncompleteUpload || isResuming) return;
 
     if (
       selectedFile.name !== file.metadata?.fileName ||
@@ -221,33 +215,22 @@ export function useFileCardActions(file: FileItem) {
 
     setIsResuming(true);
     try {
-      const progress = await getUploadChunkProgress(file.name);
-      const receipts = [...progress.receipts];
-      const chunkIndicesToUpload = getMissingChunkIndices(
-        progress.total,
-        progress.uploadedIndices
-      );
-
-      await processBatch(
-        chunkIndicesToUpload,
-        async (chunkIndex) => {
-          const start = chunkIndex * MAX_CHUNK_SIZE;
-          const endPos = Math.min(start + MAX_CHUNK_SIZE, selectedFile.size);
-          const chunkFile = selectedFile.slice(start, endPos);
-
-          const result = await uploadChunk(file.name, chunkIndex, chunkFile);
-          receipts.push(result.receipt);
+      const { metadata } = await runChunkUpload(
+        selectedFile,
+        {
+          fileType,
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          totalChunks: Math.ceil(selectedFile.size / MAX_CHUNK_SIZE),
         },
-        undefined,
-        2
+        { existingKey: file.name, signal: new AbortController().signal }
       );
-
-      const metadata = await completeChunkUpload(file.name, receipts);
       updateFileMetadata(file.name, metadata);
       toast.success(t("上传成功"));
     } catch (error) {
-      console.error("继续上传失败:", error);
-      toast.error(t("继续上传失败"));
+      toast.error(t("继续上传失败"), {
+        description: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       setIsResuming(false);
     }

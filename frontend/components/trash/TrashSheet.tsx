@@ -185,46 +185,55 @@ export function TrashSheet({ open, onOpenChange }: TrashSheetProps) {
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:w-[540px] flex flex-col p-0 bg-background/95 backdrop-blur-xl border-l border-border">
-        <SheetHeader className="px-6 py-4 border-b border-border">
-          <SheetTitle className="flex items-center gap-2">
-            {t("回收站")}
-          </SheetTitle>
-          <SheetDescription className="text-sm text-foreground/80">
-            {t("文件将于 30 天后永久删除。")}{" "}
+      <SheetContent className="w-full sm:max-w-[540px] flex flex-col p-0 bg-background border-l border-border">
+        <SheetHeader className="px-6 py-4 border-b border-border pr-12">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <SheetTitle className="flex items-center gap-2 text-base font-bold">
+                <Trash2 className="h-4.5 w-4.5 text-muted-foreground" />
+                {t("回收站")}
+              </SheetTitle>
+              <SheetDescription className="text-xs text-muted-foreground mt-1">
+                {t("文件将于 30 天后永久删除。")}
+              </SheetDescription>
+            </div>
             {!isEmpty && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleEmptyTrash}
                 disabled={isBatchProcessing}
-                className="text-red-500 hover:text-red-600 hover:bg-red-50 border-red-200"
+                className="rounded-xl text-destructive border-destructive/30 hover:text-destructive hover:bg-destructive/10 shrink-0"
               >
                 {isBatchProcessing ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
                 ) : (
-                  <Trash2 className="h-4 w-4 mr-1" />
+                  <Trash2 className="h-3.5 w-3.5 mr-1.5" />
                 )}
                 {t("清空回收站")}
               </Button>
             )}
-          </SheetDescription>
+          </div>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto min-h-0 px-3">
+        <div
+          className={`flex-1 overflow-y-auto min-h-0 px-4 py-3 ${hasSelection ? "pb-20" : ""}`}
+        >
           {isEmpty && !trashBucket.loading ? (
-            <div className="h-full flex flex-col items-center justify-center text-foreground/80 gap-2 min-h-[300px]">
-              <Trash2 className="h-12 w-12 opacity-20" />
-              <p>{t("回收站为空")}</p>
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2.5 min-h-[300px]">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
+                <Trash2 className="h-6 w-6 opacity-50" />
+              </div>
+              <p className="text-sm font-medium">{t("回收站为空")}</p>
             </div>
           ) : (
-            <div className="space-y-1">
+            <div className="space-y-2">
               {trashBucket.items.map((file) => (
                 <TrashFileCard key={file.name} file={file} />
               ))}
 
               {trashBucket.loading && (
-                <div className="flex justify-center py-4">
+                <div className="flex justify-center py-6">
                   <Loader2 className="h-6 w-6 animate-spin text-primary" />
                 </div>
               )}
@@ -232,10 +241,10 @@ export function TrashSheet({ open, onOpenChange }: TrashSheetProps) {
               {!trashBucket.loading && trashBucket.hasMore && (
                 <div className="flex justify-center pt-2">
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     onClick={handleLoadMore}
-                    className="text-foreground/60 hover:text-foreground"
+                    className="rounded-xl"
                   >
                     {t("加载更多")}
                   </Button>
@@ -247,8 +256,8 @@ export function TrashSheet({ open, onOpenChange }: TrashSheetProps) {
 
         {/* Batch Operations Footer */}
         {hasSelection && (
-          <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-border bg-background/95 backdrop-blur-xl flex items-center justify-between animate-in slide-in-from-bottom-5">
-            <div className="text-sm font-medium">
+          <div className="absolute bottom-0 left-0 right-0 px-5 py-3.5 border-t border-border bg-popover/95 backdrop-blur-xl flex items-center justify-between animate-in slide-in-from-bottom-5">
+            <div className="text-xs font-semibold font-mono tabular-nums">
               {t("已选择 {0} 项", selectedTrashKeys.length)}
             </div>
             <div className="flex items-center gap-2">
@@ -257,12 +266,12 @@ export function TrashSheet({ open, onOpenChange }: TrashSheetProps) {
                 size="sm"
                 onClick={handleBatchRestore}
                 disabled={isBatchProcessing}
-                className="gap-1 text-green-600 hover:text-green-700 hover:bg-green-50"
+                className="rounded-xl gap-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
               >
                 {isBatchProcessing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <RefreshCcw className="h-4 w-4" />
+                  <RefreshCcw className="h-3.5 w-3.5" />
                 )}
                 {t("还原")}
               </Button>
@@ -271,12 +280,12 @@ export function TrashSheet({ open, onOpenChange }: TrashSheetProps) {
                 size="sm"
                 onClick={handleBatchDelete}
                 disabled={isBatchProcessing}
-                className="gap-1"
+                className="rounded-xl gap-1.5"
               >
                 {isBatchProcessing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-3.5 w-3.5" />
                 )}
                 {t("删除")}
               </Button>

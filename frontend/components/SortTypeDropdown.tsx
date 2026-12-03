@@ -59,21 +59,21 @@ export function SortTypeDropdown() {
   };
 
   return (
-    <div className="flex items-center rounded-xl bg-secondary/30 border border-glass-border/70 backdrop-blur-md overflow-hidden p-0.5">
+    <div className="flex items-center rounded-xl bg-card border border-border shadow-2xs overflow-hidden p-0.5">
       {/* 切换排序顺序的按钮 */}
       <Button
         variant="ghost"
         size="sm"
         onClick={toggleOrder}
-        className="h-7.5 px-2.5 text-foreground/80 hover:text-foreground hover:bg-secondary/60 gap-1.5 rounded-lg border-none focus-visible:ring-0 text-xs font-medium"
+        className="h-7.5 px-2.5 text-foreground/80 hover:text-foreground hover:bg-muted gap-1.5 rounded-lg border-none focus-visible:ring-0 text-xs font-medium"
       >
         {TypeIcon && <TypeIcon className="h-3.5 w-3.5" />}
         <span className="hidden sm:inline">{currentType?.label}</span>
-        <OrderIcon className="h-3.5 w-3.5 text-foreground/50" />
+        <OrderIcon className="h-3.5 w-3.5 text-muted-foreground" />
       </Button>
 
       {/* 分隔线 */}
-      <div className="w-px h-3.5 bg-glass-border/70 mx-0.5" />
+      <div className="w-px h-3.5 bg-border mx-0.5" />
 
       {/* 切换排序类型的下拉菜单 */}
       <DropdownMenu>
@@ -81,14 +81,15 @@ export function SortTypeDropdown() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-7.5 px-1.5 text-foreground/50 hover:text-foreground hover:bg-secondary/60 rounded-lg border-none focus-visible:ring-0"
+            aria-label={t("排序字段")}
+            className="h-7.5 px-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg border-none focus-visible:ring-0"
           >
             <ChevronDown className="h-3.5 w-3.5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          className="w-40 bg-popover/95 backdrop-blur-xl border-glass-border shadow-xl rounded-xl"
+          className="w-40 bg-popover border-border shadow-xl rounded-xl"
         >
           <DropdownMenuLabel className="text-xs text-foreground/50">
             {t("排序字段")}

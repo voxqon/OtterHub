@@ -181,16 +181,19 @@ export function FilterDropdown() {
             variant="outline"
             size="sm"
             className={cn(
-              "h-9 px-3 text-foreground/80 hover:text-foreground hover:bg-secondary/50 gap-2",
-              activeFiltersCount > 0 && "text-primary"
+              "h-8.5 px-3 rounded-xl bg-card text-foreground/80 hover:text-foreground gap-2 shadow-2xs",
+              activeFiltersCount > 0 &&
+                "border-primary/50 text-primary bg-primary/5"
             )}
           >
-            <Filter className="h-4 w-4" />
-            <span className="hidden sm:inline">{t("筛选")}</span>
+            <Filter className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline text-xs font-medium">
+              {t("筛选")}
+            </span>
             {activeFiltersCount > 0 && (
               <Badge
                 variant="secondary"
-                className="ml-1 h-5 px-1 min-w-5 justify-center bg-primary/20 text-primary border-none"
+                className="h-4.5 px-1.5 min-w-4.5 justify-center bg-primary text-primary-foreground border-none text-[10px] font-mono"
               >
                 {activeFiltersCount}
               </Badge>
@@ -200,7 +203,7 @@ export function FilterDropdown() {
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-80 p-0 overflow-hidden bg-popover border-glass-border shadow-xl text-foreground"
+        className="w-80 p-0 overflow-hidden bg-popover border-border shadow-xl rounded-2xl text-foreground"
       >
         <div className="p-4 space-y-5">
           <div className="flex items-center justify-between">

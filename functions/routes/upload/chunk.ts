@@ -17,6 +17,7 @@ import { TEMP_CHUNK_TTL } from "types";
 import type { Env } from "../../types/hono";
 import { fail, ok } from "@utils/response";
 import { normalizeUploadTags } from "@utils/upload-tags";
+import { uploadRateLimitResponse } from "@utils/upload-error";
 import {
   finalizeUpload,
   getStoredChunks,
@@ -104,7 +105,7 @@ chunkUploadRoutes.get(
       }
 
       c.header("Cache-Control", "private, no-store");
-      const chunks = await getStoredChunks(kv, key, value);
+      const chunks = await getStoredChunks(kv, key, value, metadata);
       const uploadedIndices = chunks.map((chunk) => chunk.idx);
       const total = metadata.chunkInfo.total || 0;
       const uploaded = uploadedIndices.length;
@@ -117,7 +118,7 @@ chunkUploadRoutes.get(
       return ok(c, { uploadedIndices, uploaded, total, complete, receipts });
     } catch (error: any) {
       console.error(`Get chunk progress error: ${error.message}`);
-      return fail(c, error.message, 400);
+      return fail(c, "Failed to read upload progress", 503);
     }
   }
 );
@@ -170,6 +171,7 @@ chunkUploadRoutes.post(
 
 // 上传分片
 chunkUploadRoutes.post("/chunk", async (c) => {
+  let returnReceipt = false;
   try {
     const formData = await c.req.formData();
     const key = formData.get("key") as string;
@@ -179,7 +181,7 @@ chunkUploadRoutes.post("/chunk", async (c) => {
         ? Number(rawChunkIndex)
         : NaN;
     const chunk = formData.get("chunkFile") as File;
-    const returnReceipt = formData.get("returnReceipt") === "true";
+    returnReceipt = formData.get("returnReceipt") === "true";
 
     if (
       typeof key !== "string" ||
@@ -212,7 +214,12 @@ chunkUploadRoutes.post("/chunk", async (c) => {
 
     return ok(c, result.chunkIndex);
   } catch (error: any) {
+    const limited = uploadRateLimitResponse(c, error);
+    if (limited) return limited;
     console.error(`Upload chunk error: ${error.message}`);
+    if (error.message === "File not found" && returnReceipt) {
+      return fail(c, "Upload not found", 404);
+    }
     const invalid =
       /^(File not found|Not a chunked file|Invalid chunk index or size)$/.test(
         error.message

@@ -153,13 +153,15 @@ export function MobileBatchDownloadDialog({
               return (
                 <div
                   key={entry.key}
-                  className={`flex items-center gap-2 rounded-md border px-3 py-2 transition-colors ${
-                    isActive ? "border-blue-300 bg-blue-50" : "bg-muted/30"
+                  className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
+                    isActive
+                      ? "border-primary bg-primary/10"
+                      : "border-border bg-card"
                   }`}
                 >
                   <div className="shrink-0">
                     {isActive ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
                     ) : (
                       getStatusIcon(entry.status, entry.fileType)
                     )}

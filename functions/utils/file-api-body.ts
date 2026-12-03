@@ -27,13 +27,42 @@ export async function readFileApiFormData(
   if (!/^multipart\/form-data\s*;/i.test(contentType)) {
     throw new HTTPException(415, { message: "Use multipart/form-data" });
   }
-  const bytes = await readFileApiBody(request, limit);
+  checkContentLength(request, limit);
+  if (!request.body)
+    throw new HTTPException(400, { message: "Request body is required" });
+  let size = 0;
+  let oversized = false;
+  const bounded = request.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(bytes, controller) {
+        size += bytes.byteLength;
+        if (size > limit) {
+          oversized = true;
+          controller.error(new Error("Request body is too large"));
+          return;
+        }
+        controller.enqueue(bytes);
+      },
+    })
+  );
   try {
-    return await new Response(bytes, {
+    return await new Response(bounded, {
       headers: { "Content-Type": contentType },
     }).formData();
   } catch {
+    if (oversized)
+      throw new HTTPException(413, { message: "Request body is too large" });
     throw new HTTPException(400, { message: "Invalid multipart body" });
+  }
+}
+
+function checkContentLength(request: Request, limit: number) {
+  const length = request.headers.get("Content-Length");
+  if (length !== null && !/^\d+$/.test(length)) {
+    throw new HTTPException(400, { message: "Invalid Content-Length" });
+  }
+  if (length !== null && Number(length) > limit) {
+    throw new HTTPException(413, { message: "Request body is too large" });
   }
 }
 
@@ -42,13 +71,7 @@ export async function readFileApiBody(
   request: Request,
   limit: number
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const length = request.headers.get("Content-Length");
-  if (length !== null && !/^\d+$/.test(length)) {
-    throw new HTTPException(400, { message: "Invalid Content-Length" });
-  }
-  if (length !== null && Number(length) > limit) {
-    throw new HTTPException(413, { message: "Request body is too large" });
-  }
+  checkContentLength(request, limit);
   if (!request.body)
     throw new HTTPException(400, { message: "Request body is required" });
   const reader = request.body.getReader();

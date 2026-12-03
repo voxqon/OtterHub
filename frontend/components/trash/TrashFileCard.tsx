@@ -92,20 +92,18 @@ export function TrashFileCard({ file }: TrashFileCardProps) {
     toggleSelection(file.name, FileType.Trash);
   };
 
-  const TextColor = "text-foreground/80";
-
   return (
     <div
       className={cn(
-        "group relative flex items-center gap-2 p-2 rounded-md border transition-all cursor-pointer",
+        "group relative flex items-center gap-3 p-2.5 rounded-xl border transition-all cursor-pointer",
         isSelected
-          ? "bg-primary/10 border-primary/50"
-          : "bg-background/50 border-border/50 hover:bg-secondary/30 hover:border-border"
+          ? "bg-primary/[0.08] border-primary ring-1 ring-primary/30"
+          : "bg-card border-border hover:border-primary/40"
       )}
       onClick={handleSelect}
     >
       {/* Preview */}
-      <div className="shrink-0 w-9 h-9 rounded-lg bg-secondary/30 overflow-hidden relative flex items-center justify-center">
+      <div className="shrink-0 w-10 h-10 rounded-lg bg-muted overflow-hidden relative flex items-center justify-center border border-border/60">
         <FileContent
           fileType={fileType}
           fileKey={file.name}
@@ -115,33 +113,33 @@ export function TrashFileCard({ file }: TrashFileCardProps) {
           imageLoadMode={imageLoadMode}
           thumbUrl={file.metadata?.thumbUrl || ""}
           imgSrc={getTrashFileUrl(file.name)}
+          className="h-5 w-5"
         />
       </div>
 
       {/* Info */}
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <p
-            className={`text-sm font-medium truncate ${TextColor}`}
-            title={file.metadata?.fileName || file.name}
-          >
-            {file.metadata?.fileName || file.name}
-          </p>
-        </div>
-        <div className="flex items-center gap-2 mt-1">
-          <p className={`text-xs ${TextColor}`}>{remainingText}</p>
-        </div>
+        <p
+          className="text-sm font-medium truncate text-foreground"
+          title={file.metadata?.fileName || file.name}
+        >
+          {file.metadata?.fileName || file.name}
+        </p>
+        <p className="text-xs text-muted-foreground font-mono mt-0.5">
+          {remainingText}
+        </p>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0">
         <Button
           variant="ghost"
           size="icon"
-          className={`h-8 w-8 text-green-500 hover:bg-green-500/50`}
+          className="h-8 w-8 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15"
           onClick={handleRestore}
           disabled={isRestoring || isDeleting}
           title={t("还原")}
+          aria-label={t("还原")}
         >
           {isRestoring ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -152,10 +150,11 @@ export function TrashFileCard({ file }: TrashFileCardProps) {
         <Button
           variant="ghost"
           size="icon"
-          className={`h-8 w-8 text-red-500 hover:bg-red-500/50`}
+          className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/15"
           onClick={handleDeletePermanently}
           disabled={isRestoring || isDeleting}
           title={t("永久删除")}
+          aria-label={t("永久删除")}
         >
           {isDeleting ? (
             <Loader2 className="h-4 w-4 animate-spin" />

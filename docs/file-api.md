@@ -111,7 +111,7 @@ curl "$BASE/api/v1/upload/chunk" -H "Authorization: Bearer $TOKEN" \
   -F "key=$UPLOAD_KEY" -F 'chunkIndex=1' -F 'chunkFile=@part-01' -F 'returnReceipt=true'
 ```
 
-成功返回 `{"success":true,"data":{"chunkIndex":0,"receipt":"..."}}`，保存每片 receipt。已确认的同一 key 和索引重试会复用已存分片，不覆盖原内容。KV 无全局锁，跨地区同时重试仍可能造成上游重复上传。
+成功返回 `{"success":true,"data":{"chunkIndex":0,"receipt":"..."}}`，保存每片 receipt。已确认的同一 key 和索引重试会复用已存分片。R2 条件写入保护同一对象键下首次成功写入的内容。Telegram 与 KV 无法原子提交，跨地区重试仍可能重复发送。收到 `429` 时按 `Retry-After` 等待。遇到超时、断网或 5xx 时先查询进度，再决定是否补传。暂时缺少分片记录可能是 KV 延迟。
 
 ### 3. 查询进度和续传
 
@@ -221,6 +221,7 @@ curl "$BASE/api/v1/files/$KEY?permanent=true" -X DELETE -H "Authorization: Beare
 | 413       | 文件或请求体过大                                              |
 | 415       | 请求格式不受支持                                              |
 | 416       | 下载字节范围不可满足                                          |
+| 429       | 存储服务限流，按 `Retry-After` 等待                           |
 | 500       | KV、存储或上游处理失败                                        |
 | 503       | 分片存储、进度读取或完成失败，可保留 key 和凭据后重试         |
 

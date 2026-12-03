@@ -16,6 +16,7 @@ import { requireFileApiScope } from "../middleware/file-api-auth";
 import { DBAdapterFactory } from "@utils/db-adapter";
 import { buildKeyId, getFileExt, getUniqueFileId } from "@utils/file";
 import { readFileApiFormData, readFileApiJson } from "@utils/file-api-body";
+import { uploadRateLimitResponse } from "@utils/upload-error";
 import {
   finalizeUpload,
   getStoredChunks,
@@ -143,6 +144,8 @@ fileApiUploadRoutes.post("/chunk", async (c) => {
     );
     return ok(c, { chunkIndex: result.chunkIndex, receipt });
   } catch (error) {
+    const limited = uploadRateLimitResponse(c, error);
+    if (limited) return limited;
     const message = error instanceof Error ? error.message : "";
     if (message === "File not found") return fail(c, "Upload not found", 404);
     if (/^(Not a chunked file|Invalid chunk index or size)$/.test(message))
@@ -161,7 +164,8 @@ fileApiUploadRoutes.get("/chunk/progress", async (c) => {
   if (!item.metadata) return fail(c, "Upload not found", 404);
   if (!item.metadata.chunkInfo) return fail(c, "Not a chunked file", 400);
   try {
-    const chunks = await getStoredChunks(kv, key, item.value);
+    c.header("Cache-Control", "private, no-store");
+    const chunks = await getStoredChunks(kv, key, item.value, item.metadata);
     const uploadedIndices = chunks.map((chunk) => chunk.idx);
     const total = item.metadata.chunkInfo.total;
     const complete = total > 0 && chunks.length === total;

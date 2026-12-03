@@ -1,6 +1,6 @@
 "use client";
-import { t, useLocale } from "@/lib/i18n";
 
+import { t, useLocale } from "@/lib/i18n";
 import { useState, useEffect } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -13,7 +13,7 @@ import {
   FileType,
 } from "@shared/types";
 import { compressImageFromUrl } from "@/lib/utils/file";
-import { Label } from "@radix-ui/react-dropdown-menu";
+import { Label } from "@/components/ui/label";
 import { TagSelector } from "@/components/TagSelector";
 import {
   Dialog,
@@ -51,25 +51,18 @@ export function FileEditDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
 
-  // 计算完整文件名长度
   const fullFileNameLength = baseName.length + extension.length;
-
-  // 验证状态
   const isFileNameValid =
     baseName.trim().length > 0 && fullFileNameLength <= MAX_FILENAME_LENGTH;
   const isDescValid = desc.length <= MAX_DESC_LENGTH;
   const canSubmit = isFileNameValid && isDescValid;
-
-  // 判断是否为图片文件
   const isImageFile = file?.name?.startsWith(`${FileType.Image}:`);
 
-  // 初始化表单数据
   useEffect(() => {
     if (file) {
       const fullFileName = file.metadata?.fileName || "";
       const lastDotIndex = fullFileName.lastIndexOf(".");
 
-      // 如果文件名中有点，且不是在开头（如 .gitignore），则分离扩展名
       if (lastDotIndex > 0) {
         setBaseName(fullFileName.substring(0, lastDotIndex));
         setExtension(fullFileName.substring(lastDotIndex));
@@ -83,7 +76,6 @@ export function FileEditDialog({
     }
   }, [file]);
 
-  // AI分析图片生成描述
   const handleAnalyzeImage = async () => {
     if (!file || isAnalyzing) return;
 
@@ -95,7 +87,6 @@ export function FileEditDialog({
       const result = await analyzeImage(file.name, blob);
       const newDesc = result.desc || "";
 
-      // 如果超过长度限制，截断
       if (newDesc.length > MAX_DESC_LENGTH) {
         setDesc(newDesc.slice(0, MAX_DESC_LENGTH));
         toast.info(t("描述已生成，但超过长度限制已自动截断"));
@@ -157,28 +148,33 @@ export function FileEditDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-popover border-glass-border text-foreground max-w-md">
+      <DialogContent className="bg-popover border-border text-foreground max-w-md rounded-2xl">
         <DialogHeader>
           <DialogTitle className="text-foreground">
             {t("编辑元数据")}
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-5">
           {/* 文件名 */}
           <div className="space-y-2">
-            <Label className="text-foreground/80">{t("文件名")}</Label>
+            <Label
+              htmlFor="fileName"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {t("文件名")}
+            </Label>
             <div className="flex gap-2 items-center">
               <Input
                 id="fileName"
                 value={baseName}
                 onChange={(e) => setBaseName(e.target.value)}
                 placeholder={t("输入文件名")}
-                className={`bg-secondary/30 border-glass-border text-foreground placeholder:text-foreground/60 focus-visible:ring-primary flex-1 ${!isFileNameValid && baseName ? "border-red-500/50 focus-visible:ring-red-500" : ""}`}
+                className={`rounded-xl bg-muted/40 border-border text-foreground flex-1 ${!isFileNameValid && baseName ? "border-destructive focus-visible:ring-destructive" : ""}`}
                 disabled={isSubmitting}
               />
               {extension && (
-                <span className="text-foreground/60 font-mono text-sm bg-secondary/20 px-2 py-2 rounded-md border border-glass-border whitespace-nowrap">
+                <span className="text-muted-foreground font-mono text-xs bg-muted px-2.5 py-2.5 rounded-xl border border-border whitespace-nowrap">
                   {extension}
                 </span>
               )}
@@ -187,8 +183,8 @@ export function FileEditDialog({
               <span
                 className={
                   !isFileNameValid && baseName
-                    ? "text-red-400"
-                    : "text-foreground/40"
+                    ? "text-destructive"
+                    : "text-muted-foreground"
                 }
               >
                 {baseName.trim()
@@ -208,7 +204,9 @@ export function FileEditDialog({
 
           {/* 标签 */}
           <div className="space-y-2">
-            <Label className="text-foreground/80">{t("标签")}</Label>
+            <Label className="text-xs font-medium text-muted-foreground">
+              {t("标签")}
+            </Label>
             <TagSelector
               tags={tags}
               onChange={setTags}
@@ -220,24 +218,26 @@ export function FileEditDialog({
           {/* 描述 */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label className="text-foreground/80">{t("描述")}</Label>
+              <Label
+                htmlFor="desc"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                {t("描述")}
+              </Label>
               {isImageFile && (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   onClick={handleAnalyzeImage}
                   disabled={isAnalyzing || isSubmitting}
-                  className="h-7 px-2 text-xs text-primary hover:text-primary/80"
+                  title={t("AI 智能分析")}
+                  className="h-7 px-2.5 text-xs text-primary border-primary/30 bg-primary/5 hover:bg-primary/10 rounded-lg gap-1"
                 >
                   {isAnalyzing ? (
-                    <>
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    </>
+                    <Loader2 className="h-3 w-3 animate-spin" />
                   ) : (
-                    <>
-                      <Sparkles className="h-3 w-3" />
-                    </>
+                    <Sparkles className="h-3 w-3" />
                   )}
                 </Button>
               )}
@@ -247,13 +247,17 @@ export function FileEditDialog({
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
               placeholder={t("添加文件描述...")}
-              className={`bg-secondary/30 border-glass-border text-foreground placeholder:text-foreground/60 focus-visible:ring-primary max-h-[120px] resize-none ${!isDescValid ? "border-red-500/50 focus-visible:ring-red-500" : ""}`}
+              className={`rounded-xl bg-muted/40 border-border text-foreground max-h-[120px] resize-none ${!isDescValid ? "border-destructive focus-visible:ring-destructive" : ""}`}
               disabled={isSubmitting || isAnalyzing}
               rows={3}
             />
-            <div className="flex justify-end text-xs">
+            <div className="flex justify-end text-xs font-mono tabular-nums">
               <span
-                className={`${desc.length > MAX_DESC_LENGTH ? "text-red-400" : "text-foreground/40"}`}
+                className={
+                  desc.length > MAX_DESC_LENGTH
+                    ? "text-destructive"
+                    : "text-muted-foreground"
+                }
               >
                 {desc.length}/{MAX_DESC_LENGTH}
               </span>
@@ -266,14 +270,14 @@ export function FileEditDialog({
               variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={isSubmitting}
-              className="border-glass-border text-foreground hover:bg-secondary/50"
+              className="rounded-xl"
             >
               {t("取消")}
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting || !canSubmit}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-50"
+              className="rounded-xl"
             >
               {isSubmitting ? (
                 <>

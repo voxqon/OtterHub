@@ -32,31 +32,18 @@ export function FileTypeDropdown() {
         <Button
           variant="ghost"
           size="sm"
-          className="
-            gap-2
-            text-foreground/80
-            hover:text-foreground
-            hover:bg-secondary/60
-            data-[state=open]:bg-secondary/60
-          "
+          className="h-9 px-2.5 rounded-xl gap-1.5 font-semibold text-foreground hover:bg-muted data-[state=open]:bg-muted"
         >
           {currentType?.icon && (
-            <currentType.icon className="text-foreground/80 h-4 w-4" />
+            <currentType.icon className="text-primary h-4 w-4" />
           )}
-          {currentType && t(currentType.label)}
-          <ChevronDown className="h-4 w-4" />
+          <span className="text-sm">{currentType && t(currentType.label)}</span>
+          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="
-          min-w-40
-          rounded-lg
-          border border-glass-border
-          bg-glass-bg
-          backdrop-blur-md
-          shadow-lg
-        "
+        className="min-w-40 rounded-xl border border-border bg-popover shadow-xl"
       >
         {fileTypes.map((type) => {
           const Icon = type.icon;

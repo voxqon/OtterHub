@@ -90,7 +90,7 @@ export function ShareDialog({
         if (!val) setTimeout(handleReset, 300); // 弹窗关闭动画结束后再重置状态
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md rounded-2xl bg-popover border-border">
         <DialogHeader>
           <DialogTitle>{t("分享文件")}</DialogTitle>
           <DialogDescription>

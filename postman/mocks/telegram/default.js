@@ -124,6 +124,13 @@ http
           parameters: { retry_after: 1 },
         });
       }
+      if (token === "long-rate") {
+        return json(429, {
+          ok: false,
+          error_code: 429,
+          parameters: { retry_after: 40 },
+        });
+      }
       if (token === "html" && attempt === 1) {
         res.writeHead(502, { "Content-Type": "text/html" });
         return res.end("<html>Bad Gateway</html>");
@@ -161,7 +168,9 @@ http
         thumb: "jpeg",
       };
       const bytes = Buffer.from(files[download[1]] || "test");
-      const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || "");
+      const match = url.pathname.includes("/botignore-range/")
+        ? null
+        : /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || "");
       if (!match) {
         res.writeHead(200, {
           "Content-Type": "application/octet-stream",

@@ -1,6 +1,6 @@
 "use client";
-import { t, useLocale } from "@/lib/i18n";
 
+import { t, useLocale } from "@/lib/i18n";
 import { useCallback, useEffect, useState, Suspense, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { shareApi } from "@/lib/api/share";
@@ -31,6 +31,9 @@ import {
 } from "lucide-react";
 import { formatFileSize, formatTime, getFileCategoryByName } from "@/lib/utils";
 import { ShareMetaResponse } from "@shared/types";
+import { OtterLogo } from "@/components/OtterLogo";
+import { LanguageSelect } from "@/components/LanguageSelect";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const getFileCategory = (name: string) => getFileCategoryByName(name);
 
@@ -65,7 +68,7 @@ function ShareContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<ShareMetaResponse | null>(null);
-  const [isActioning, setIsActioning] = useState(false); // 合并下载状态
+  const [isActioning, setIsActioning] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -143,27 +146,42 @@ function ShareContent() {
         />
       )}
 
-      <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-linear-to-br from-indigo-500/10 via-purple-500/10 to-pink-500/10 z-0" />
+      <div className="relative flex min-h-screen flex-col items-center justify-between bg-background p-4 sm:p-6 overflow-hidden">
+        <div className="pointer-events-none fixed inset-0 z-0">
+          <div className="absolute inset-0 vault-grid-pattern opacity-[0.35] dark:opacity-[0.22]" />
+          <div className="absolute inset-x-0 top-0 h-72 bg-linear-to-b from-primary/[0.08] via-transparent to-transparent" />
+        </div>
+
+        {/* Top bar */}
+        <header className="relative z-10 w-full max-w-4xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <OtterLogo size="sm" />
+            <span className="text-sm font-bold tracking-tight">OtterHub</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <LanguageSelect compact className="w-36 bg-card/80" />
+            <ThemeToggle />
+          </div>
+        </header>
 
         <Card
-          className={`z-10 border-glass-border shadow-2xl backdrop-blur-2xl bg-card/75 rounded-3xl w-full ${isBundle ? "max-w-2xl" : "max-w-md"}`}
+          className={`relative z-10 my-6 border-border shadow-2xl bg-card rounded-3xl w-full ${isBundle ? "max-w-3xl" : "max-w-md"}`}
         >
           <CardHeader className="text-center space-y-4">
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-linear-to-tr from-primary to-teal-400 text-primary-foreground shadow-lg shadow-primary/25">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
               {isBundle ? (
-                <Package className="h-10 w-10" />
+                <Package className="h-8 w-8" />
               ) : (
-                <FileIcon className="h-10 w-10" />
+                <FileIcon className="h-8 w-8" />
               )}
             </div>
-            <div className="space-y-1">
-              <CardTitle className="text-xl break-all font-bold tracking-tight">
+            <div className="space-y-1.5">
+              <CardTitle className="text-lg sm:text-xl break-all font-bold tracking-tight">
                 {isBundle
                   ? meta?.bundleName || `share-${token?.slice(0, 8)}`
                   : meta?.fileName}
               </CardTitle>
-              <p className="text-xs sm:text-sm text-muted-foreground font-medium">
+              <p className="text-xs sm:text-sm text-muted-foreground font-mono tabular-nums">
                 {isBundle
                   ? t(
                       "{0} 个文件 · {1}",
@@ -177,7 +195,7 @@ function ShareContent() {
 
           <CardContent className="space-y-4">
             {isBundle ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[400px] overflow-y-auto p-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto custom-scrollbar p-0.5">
                 {meta?.files?.map((file, i) => {
                   const cat = getFileCategory(file.name);
                   const isPrev = ["image", "video", "audio"].includes(cat);
@@ -186,10 +204,10 @@ function ShareContent() {
                   return (
                     <div
                       key={file.key || i}
-                      className="group relative rounded-lg bg-secondary/30 border border-glass-border overflow-hidden hover:border-primary/50 transition-all"
+                      className="group relative rounded-xl bg-muted/40 border border-border overflow-hidden hover:border-primary/50 transition-all"
                       onClick={() => isPrev && setPreviewIndex(i)}
                     >
-                      <div className="aspect-square flex items-center justify-center bg-secondary/50">
+                      <div className="aspect-square flex items-center justify-center bg-muted/60">
                         {cat === "image" && url ? (
                           <img
                             src={url}
@@ -200,39 +218,39 @@ function ShareContent() {
                         ) : (
                           <FileIconByType
                             category={cat}
-                            className="h-12 w-12 text-primary/50"
+                            className="h-10 w-10 text-primary/60"
                           />
                         )}
                       </div>
-                      <div className="p-2 truncate">
+                      <div className="p-2.5 bg-card border-t border-border/60">
                         <p
                           className="text-xs font-medium truncate"
                           title={file.name}
                         >
                           {file.name}
                         </p>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-[11px] text-muted-foreground font-mono tabular-nums mt-0.5">
                           {formatFileSize(file.size)}
                         </p>
                       </div>
-                      <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                         {isPrev && (
                           <Button
-                            size="sm"
+                            size="icon"
                             variant="secondary"
-                            className="h-8 w-8 p-0"
+                            className="h-7 w-7 rounded-lg bg-black/60 text-white hover:bg-black/80 border border-white/15"
                             onClick={(e) => {
                               e.stopPropagation();
                               setPreviewIndex(i);
                             }}
                           >
-                            <Eye className="h-4 w-4" />
+                            <Eye className="h-3.5 w-3.5" />
                           </Button>
                         )}
                         <Button
-                          size="sm"
+                          size="icon"
                           variant="secondary"
-                          className="h-8 w-8 p-0"
+                          className="h-7 w-7 rounded-lg bg-black/60 text-white hover:bg-black/80 border border-white/15"
                           onClick={(e) => {
                             e.stopPropagation();
                             executeDownload(
@@ -241,7 +259,7 @@ function ShareContent() {
                             );
                           }}
                         >
-                          <Download className="h-4 w-4" />
+                          <Download className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </div>
@@ -251,7 +269,7 @@ function ShareContent() {
             ) : (
               meta?.mimeType?.startsWith("image/") &&
               token && (
-                <div className="relative aspect-video w-full overflow-hidden">
+                <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-border bg-muted/40">
                   <img
                     src={shareApi.getDownloadUrl(token)}
                     alt={meta.fileName}
@@ -266,7 +284,7 @@ function ShareContent() {
 
           <CardFooter>
             <Button
-              className="w-full h-12 text-lg font-medium shadow-lg hover:shadow-primary/25 transition-all"
+              className="w-full h-11 rounded-xl text-sm font-semibold shadow-md shadow-primary/20 transition-all"
               disabled={isActioning}
               onClick={() =>
                 isBundle
@@ -282,17 +300,17 @@ function ShareContent() {
             >
               {isActioning ? (
                 <>
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   {t("下载中...")}
                 </>
               ) : isBundle ? (
                 <>
-                  <Archive className="mr-2 h-5 w-5" />
+                  <Archive className="mr-2 h-4 w-4" />
                   {t("下载全部 (ZIP)")}
                 </>
               ) : (
                 <>
-                  <Download className="mr-2 h-5 w-5" />
+                  <Download className="mr-2 h-4 w-4" />
                   {t("下载文件")}
                 </>
               )}
@@ -300,7 +318,7 @@ function ShareContent() {
           </CardFooter>
         </Card>
 
-        <div className="mt-8 text-center text-sm text-muted-foreground/50 z-10">
+        <div className="text-center text-xs text-muted-foreground z-10">
           Powered by OtterHub
         </div>
       </div>
@@ -308,7 +326,6 @@ function ShareContent() {
   );
 }
 
-// 抽取的小组件提升可读性
 const FullScreenLoader = () => {
   useLocale();
   return (
@@ -322,14 +339,16 @@ const ErrorCard = ({ error }: { error: string }) => {
   useLocale();
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-md border-destructive/50 bg-destructive/5 text-center">
+      <Card className="w-full max-w-md rounded-2xl border-destructive/40 bg-card text-center shadow-xl">
         <CardHeader>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-destructive/10">
             <AlertCircle className="h-6 w-6 text-destructive" />
           </div>
           <CardTitle className="text-destructive">{t("链接不可用")}</CardTitle>
         </CardHeader>
-        <CardContent className="text-muted-foreground">{t(error)}</CardContent>
+        <CardContent className="text-sm text-muted-foreground">
+          {t(error)}
+        </CardContent>
       </Card>
     </div>
   );
@@ -340,9 +359,9 @@ const StatusBadges = ({ meta }: { meta: ShareMetaResponse | null }) => {
   return (
     <div className="flex flex-col gap-2">
       {meta?.expiresAt && (
-        <div className="flex items-center justify-center gap-2 rounded-lg bg-blue-500/10 px-3 py-2 text-sm text-blue-600">
-          <CalendarClock className="h-4 w-4" />
-          {t("将于 {0} 过期", formatTime(meta.expiresAt))}
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
+          <CalendarClock className="h-4 w-4 shrink-0" />
+          <span>{t("将于 {0} 过期", formatTime(meta.expiresAt))}</span>
         </div>
       )}
     </div>
@@ -361,7 +380,6 @@ const PreviewModal = ({
   const cat = getFileCategory(file.name);
   const url = shareApi.getDownloadUrl(token, file.key);
 
-  // 核心逻辑：只有真正点击到背景那一层时才触发关闭
   const handleBackdropClick = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget) {
       onClose();
@@ -370,16 +388,17 @@ const PreviewModal = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-16"
-      onClick={handleBackdropClick} // 绑定到最外层
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 sm:p-14"
+      onClick={handleBackdropClick}
     >
       <button
         onClick={onClose}
-        className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors z-10"
+        aria-label={t("关闭")}
+        className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors z-20"
       >
-        <X className="h-6 w-6 text-white" />
+        <X className="h-5 w-5 text-white" />
       </button>
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg bg-black/50 text-white text-sm max-w-[80%] truncate">
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-black/60 text-white text-xs sm:text-sm max-w-[70%] truncate z-20">
         {file.name}
       </div>
 
@@ -390,32 +409,31 @@ const PreviewModal = ({
               e.stopPropagation();
               onNav(-1);
             }}
-            className="absolute left-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors z-10"
+            className="absolute left-3 sm:left-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors z-20"
           >
-            <ChevronLeft className="h-8 w-8 text-white" />
+            <ChevronLeft className="h-7 w-7 text-white" />
           </button>
           <button
             onClick={(e) => {
               e.stopPropagation();
               onNav(1);
             }}
-            className="absolute right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors z-10"
+            className="absolute right-3 sm:right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors z-20"
           >
-            <ChevronRight className="h-8 w-8 text-white" />
+            <ChevronRight className="h-7 w-7 text-white" />
           </button>
         </>
       )}
 
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/50 text-white text-sm">
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/60 text-white text-xs font-mono z-20">
         {currentIndex + 1} / {total}
       </div>
 
-      {/* 移除了原本的 w-full h-full 拦截层，直接依靠外层的 flex 居中 */}
       {cat === "image" && (
         <img
           src={url}
           alt={file.name}
-          className="max-w-full max-h-full object-contain relative z-10"
+          className="max-w-full max-h-[82vh] object-contain relative z-10 rounded-lg"
         />
       )}
       {cat === "video" && (
@@ -423,14 +441,16 @@ const PreviewModal = ({
           src={url}
           controls
           autoPlay
-          className="max-w-full max-h-full relative z-10"
+          className="max-w-full max-h-[82vh] relative z-10 rounded-lg"
         />
       )}
       {cat === "audio" && (
-        <div className="flex flex-col items-center gap-6 relative z-10">
-          <Music className="h-24 w-24 text-white/50" />
-          <p className="text-white text-lg">{file.name}</p>
-          <audio src={url} controls autoPlay className="w-80" />
+        <div className="flex flex-col items-center gap-5 relative z-10 bg-card/10 backdrop-blur-md p-6 rounded-2xl border border-white/15">
+          <Music className="h-16 w-16 text-white/70" />
+          <p className="text-white text-sm sm:text-base font-medium max-w-xs truncate">
+            {file.name}
+          </p>
+          <audio src={url} controls autoPlay className="w-72 sm:w-80" />
         </div>
       )}
     </div>

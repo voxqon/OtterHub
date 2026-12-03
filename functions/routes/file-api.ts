@@ -14,6 +14,7 @@ import { DBAdapterFactory } from "@utils/db-adapter";
 import { deleteFileCache } from "@utils/cache";
 import { readFileApiBody } from "@utils/file-api-body";
 import { fail, ok } from "@utils/response";
+import { uploadRateLimitResponse } from "@utils/upload-error";
 import type { Env } from "../types/hono";
 import { fileApiUploadRoutes } from "./file-api-upload";
 
@@ -24,6 +25,8 @@ export const fileApiRoutes = new Hono<{
 
 fileApiRoutes.use("*", fileApiAuth);
 fileApiRoutes.onError((error, c) => {
+  const limited = uploadRateLimitResponse(c, error);
+  if (limited) return limited;
   if (error instanceof HTTPException)
     return fail(c, error.message, error.status);
   console.error("File API error:", error);

@@ -15,8 +15,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
-export function LanguageSelect() {
+interface LanguageSelectProps {
+  compact?: boolean;
+  className?: string;
+}
+
+export function LanguageSelect({
+  compact = false,
+  className,
+}: LanguageSelectProps) {
   useLocale();
   const preference = useLanguagePreference();
   return (
@@ -26,8 +35,14 @@ export function LanguageSelect() {
         setLanguagePreference(value as LanguagePreference)
       }
     >
-      <SelectTrigger className="w-40 shrink-0" aria-label={t("语言")}>
-        <Languages className="mr-2 h-4 w-4 shrink-0" />
+      <SelectTrigger
+        className={cn(
+          compact ? "h-8 w-full text-xs" : "w-40 shrink-0",
+          className
+        )}
+        aria-label={t("语言")}
+      >
+        <Languages className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

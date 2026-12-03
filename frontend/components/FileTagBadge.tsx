@@ -36,7 +36,7 @@ export function FileTagBadge({
     const badge = (
       <span
         className={cn(
-          "inline-flex items-center gap-1 px-1.5 py-1 text-xs bg-secondary/30 text-foreground/80 rounded border border-glass-border"
+          "inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium bg-secondary/70 text-foreground/85 rounded-md border border-border"
         )}
       >
         <IconComponent className="h-3 w-3" />
@@ -65,7 +65,7 @@ export function FileTagBadge({
   const badge = (
     <span
       className={cn(
-        "inline-flex items-center gap-1 px-1.5 py-1 text-xs rounded border transition-colors",
+        "inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md border transition-colors",
         config.bgColor,
         config.textColor,
         config.borderColor

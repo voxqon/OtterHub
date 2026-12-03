@@ -2,12 +2,14 @@
 
 import { t, useLocale } from "@/lib/i18n";
 import {
+  Check,
   Loader2,
   RotateCw,
   Music,
   Video,
   FileText,
   ImageIcon,
+  Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileTagBadge } from "@/components/FileTagBadge";
@@ -48,18 +50,18 @@ export function FileCardList({ file, actions }: FileCardListProps) {
   } = actions;
 
   const tags = file.metadata?.tags ?? [];
+  const desc = file.metadata?.desc;
 
-  // 根据文件类型获取对应的图标
   const getFileIcon = () => {
     switch (fileType) {
       case FileType.Audio:
-        return <Music className="h-4 w-4 text-emerald-400" />;
+        return <Music className="h-4 w-4 text-emerald-500" />;
       case FileType.Video:
-        return <Video className="h-4 w-4 text-purple-400" />;
+        return <Video className="h-4 w-4 text-indigo-500" />;
       case FileType.Image:
-        return <ImageIcon className="h-4 w-4 text-blue-400" />;
+        return <ImageIcon className="h-4 w-4 text-sky-500" />;
       default:
-        return <FileText className="h-4 w-4 text-amber-400" />;
+        return <FileText className="h-4 w-4 text-amber-500" />;
     }
   };
 
@@ -67,41 +69,66 @@ export function FileCardList({ file, actions }: FileCardListProps) {
     <>
       <div
         className={cn(
-          "group flex items-center gap-4 px-4 py-3 rounded-xl backdrop-blur-xl border transition-all duration-200 cursor-pointer shadow-xs",
+          "group flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-all duration-150 cursor-pointer bg-card",
           isSelected
-            ? "bg-primary/20 border-primary shadow-sm shadow-primary/10"
-            : "bg-card/40 border-glass-border hover:border-primary/40 hover:bg-card/70 hover:shadow-sm"
+            ? "bg-primary/[0.07] border-primary ring-1 ring-primary/30"
+            : "border-border hover:border-primary/40 hover:bg-card"
         )}
         onClick={handleSelect}
       >
+        {/* Selection Checkbox */}
+        <div
+          className={cn(
+            "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+            isSelected
+              ? "bg-primary border-primary text-primary-foreground"
+              : "border-border bg-background/80 group-hover:border-primary/50"
+          )}
+        >
+          {isSelected && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+        </div>
+
         {/* File Icon */}
-        <div className="flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-secondary/50 border border-glass-border/60 group-hover:scale-105 transition-transform">
+        <div className="flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-muted/70 border border-border/60">
           {getFileIcon()}
         </div>
 
         {/* File Info */}
         <div className="flex-1 min-w-0 flex flex-col gap-1">
-          <p
-            className={cn(
-              "text-sm font-semibold truncate leading-tight transition-all duration-300 text-foreground",
-              blur && "blur-xs select-none opacity-80"
+          <div className="flex items-center gap-2 min-w-0">
+            <p
+              className={cn(
+                "text-sm font-semibold truncate leading-tight text-foreground",
+                blur && "blur-xs select-none opacity-80"
+              )}
+              title={file.metadata?.fileName}
+            >
+              {file.metadata?.fileName}
+            </p>
+            {desc && (
+              <span
+                className={cn(
+                  "hidden md:inline text-xs text-muted-foreground truncate max-w-xs",
+                  blur && "blur-xs select-none"
+                )}
+                title={desc}
+              >
+                — {desc}
+              </span>
             )}
-            title={file.metadata?.fileName}
-          >
-            {file.metadata?.fileName}
-          </p>
-          <div className="flex items-center gap-2 text-[11px] text-foreground/50 leading-none">
-            <span className="shrink-0 font-medium">
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground leading-none font-mono tabular-nums">
+            <span className="shrink-0">
               {formatFileSize(file.metadata?.fileSize || 0)}
             </span>
-            <span className="text-foreground/30">•</span>
+            <span className="opacity-40">•</span>
             <span className="shrink-0 truncate">
               {formatTime(file.metadata?.uploadedAt || 0)}
             </span>
             {tags.length > 0 && (
               <>
-                <span className="text-foreground/30">•</span>
-                <div className="flex gap-1 overflow-hidden">
+                <span className="opacity-40">•</span>
+                <div className="flex flex-wrap gap-1 font-sans">
                   {tags.map((tag) => (
                     <FileTagBadge key={tag} tag={tag} />
                   ))}
@@ -122,7 +149,7 @@ export function FileCardList({ file, actions }: FileCardListProps) {
             }}
             disabled={isResuming}
             title={t("继续上传")}
-            className="h-7 text-amber-300 border-amber-500/80 hover:bg-amber-500/50 shrink-0 px-2 rounded-lg text-xs"
+            className="h-7 border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 shrink-0 px-2 rounded-lg text-xs font-mono"
           >
             {isResuming ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -135,6 +162,21 @@ export function FileCardList({ file, actions }: FileCardListProps) {
             </span>
           </Button>
         )}
+
+        {/* Quick View Button on Desktop */}
+        <Button
+          variant="ghost"
+          size="icon"
+          title={t("查看")}
+          aria-label={t("查看")}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleView();
+          }}
+          className="hidden sm:inline-flex h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+        >
+          <Eye className="h-4 w-4" />
+        </Button>
 
         {/* Actions */}
         <FileActions

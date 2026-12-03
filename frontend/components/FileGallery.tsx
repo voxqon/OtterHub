@@ -1,38 +1,90 @@
 "use client";
-import { t, useLocale } from "@/lib/i18n";
 
+import { t, useLocale } from "@/lib/i18n";
 import {
   useActiveBucket,
+  useActiveSelectedKeys,
   useFilteredFiles,
   useFileDataStore,
   useFileQueryStore,
+  useFileUIStore,
 } from "@/stores/file";
-import { useFileUIStore } from "@/stores/file";
 import { FileCard } from "@/components/file-card";
 import { ViewModeToggle } from "@/components/ViewModeToggle";
 import { SortTypeDropdown } from "@/components/SortTypeDropdown";
 import { FilterDropdown } from "@/components/FilterDropdown";
 import { Pagination } from "@/components/Pagination";
 import { ViewMode } from "@/lib/types";
-import { ChevronDown, Loader2, CircleAlert, Ellipsis } from "lucide-react";
+import { TAG_CONFIG, formatDate } from "@/lib/utils";
+import { FileItem } from "@shared/types";
+import {
+  ChevronDown,
+  Loader2,
+  CircleAlert,
+  Ellipsis,
+  CheckSquare,
+  Square,
+  X,
+  SearchX,
+  RotateCcw,
+  Heart,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MasonryGrid } from "./masonry/MasonryGrid";
 import { PhotoProvider } from "react-photo-view";
 import { PhotoToolbar } from "./FileImagePreview";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+
+function FileGallerySkeleton({ viewMode }: { viewMode: ViewMode }) {
+  if (viewMode === ViewMode.List) {
+    return (
+      <div className="space-y-2">
+        {Array.from({ length: 6 }).map((_, idx) => (
+          <div
+            key={idx}
+            className="flex items-center gap-4 rounded-xl border border-border bg-card/70 px-4 py-3 animate-pulse"
+          >
+            <div className="h-10 w-10 rounded-lg bg-muted shrink-0" />
+            <div className="flex-1 space-y-2">
+              <div className="h-3.5 w-1/3 rounded bg-muted" />
+              <div className="h-2.5 w-1/4 rounded bg-muted" />
+            </div>
+            <div className="h-8 w-16 rounded-lg bg-muted" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+      {Array.from({ length: 8 }).map((_, idx) => (
+        <div
+          key={idx}
+          className="rounded-2xl border border-border bg-card/70 overflow-hidden animate-pulse"
+        >
+          <div className="aspect-4/3 bg-muted" />
+          <div className="p-3 space-y-2">
+            <div className="h-3.5 w-3/4 rounded bg-muted" />
+            <div className="h-2.5 w-1/2 rounded bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function FileViewRenderer({
   viewMode,
   files,
 }: {
   viewMode: ViewMode;
-  files: any[];
+  files: FileItem[];
 }) {
   useLocale();
   if (viewMode === ViewMode.Grid) {
     return (
-      // 100%缩放时每行5个文件
-      <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]">
+      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
         {files.map((file) => (
           <FileCard key={file.name} file={file} />
         ))}
@@ -66,12 +118,25 @@ export function FileGallery() {
     setItemsPerPage,
     currentPage,
     setCurrentPage,
+    addSelection,
+    removeSelection,
   } = useFileUIStore();
+  const activeType = useFileDataStore((s) => s.activeType);
   const { fetchNextPage } = useFileDataStore();
-  const { searchQuery, filterLiked, filterTags, filterDateRange } =
-    useFileQueryStore();
+  const {
+    searchQuery,
+    filterLiked,
+    filterTags,
+    filterDateRange,
+    setSearchQuery,
+    setFilterLiked,
+    setFilterTags,
+    setFilterDateRange,
+    resetFilters,
+  } = useFileQueryStore();
   const files = useFilteredFiles();
   const bucket = useActiveBucket();
+  const activeSelectedKeys = useActiveSelectedKeys();
 
   // 当筛选条件变化时，重置页码到第一页
   useEffect(() => {
@@ -92,56 +157,235 @@ export function FileGallery() {
   };
 
   const offset = currentPage * itemsPerPage;
-  const currentFiles =
-    viewMode === ViewMode.Masonry
-      ? files
-      : files.slice(offset, offset + itemsPerPage);
+  const currentFiles = useMemo(
+    () =>
+      viewMode === ViewMode.Masonry
+        ? files
+        : files.slice(offset, offset + itemsPerPage),
+    [viewMode, files, offset, itemsPerPage]
+  );
+
+  const selectedSet = useMemo(
+    () => new Set(activeSelectedKeys),
+    [activeSelectedKeys]
+  );
+  const isPageAllSelected =
+    currentFiles.length > 0 &&
+    currentFiles.every((file) => selectedSet.has(file.name));
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    filterLiked ||
+    filterTags.length > 0 ||
+    Boolean(filterDateRange.start || filterDateRange.end);
+
+  const togglePageSelection = () => {
+    const names = currentFiles.map((f) => f.name);
+    if (isPageAllSelected) {
+      removeSelection(names, activeType);
+    } else {
+      addSelection(names, activeType);
+    }
+  };
+
+  const isInitialLoading =
+    !bucket.initialized && bucket.loading && bucket.items.length === 0;
+  const isInitialError =
+    bucket.error && bucket.items.length === 0 && !bucket.loading;
+  const isFilteredEmpty =
+    bucket.items.length > 0 && files.length === 0 && !bucket.loading;
 
   return (
     <PhotoProvider
       maskOpacity={0.85}
       toolbarRender={(props) => <PhotoToolbar {...props} />}
     >
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
-        <div className="flex items-center gap-2 text-xs sm:text-sm text-foreground/60 font-medium">
-          <span className="px-2.5 py-1 rounded-lg bg-secondary/30 border border-glass-border">
-            {t("共 {0} 个文件", files.length)}
-          </span>
-          {bucket.hasMore && (
+      {/* Toolbar */}
+      <div className="mb-4 space-y-2.5">
+        <div className="flex items-center justify-between flex-wrap gap-2.5">
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground font-medium">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border font-mono tabular-nums text-xs text-foreground/85">
+              {t("共 {0} 个文件", files.length)}
+            </span>
+
+            {viewMode !== ViewMode.Masonry && currentFiles.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={togglePageSelection}
+                className="h-8 rounded-xl gap-1.5 text-xs bg-card"
+              >
+                {isPageAllSelected ? (
+                  <>
+                    <CheckSquare className="h-3.5 w-3.5 text-primary" />
+                    <span className="hidden sm:inline">
+                      {t("取消本页全选")}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Square className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{t("全选当前页")}</span>
+                  </>
+                )}
+              </Button>
+            )}
+
+            {bucket.hasMore && (
+              <Button
+                onClick={fetchNextPage}
+                disabled={bucket.loading}
+                variant="outline"
+                size="sm"
+                title={
+                  bucket.loading
+                    ? t("加载中")
+                    : bucket.error
+                      ? t("重试")
+                      : t("加载更多")
+                }
+                className="h-8 px-2.5 rounded-xl bg-card text-primary border-primary/25 hover:bg-primary/10 disabled:opacity-50"
+              >
+                {bucket.loading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : bucket.error ? (
+                  <CircleAlert className="h-3.5 w-3.5 text-destructive" />
+                ) : (
+                  <Ellipsis className="h-3.5 w-3.5" />
+                )}
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <FilterDropdown />
+            <SortTypeDropdown />
+            <ViewModeToggle />
+          </div>
+        </div>
+
+        {/* Active Filter Chips */}
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 transition-colors cursor-pointer"
+              >
+                <span>“{searchQuery.trim()}”</span>
+                <X className="h-3 w-3 text-muted-foreground" />
+              </button>
+            )}
+            {filterLiked && (
+              <button
+                type="button"
+                onClick={() => setFilterLiked(false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-rose-600 dark:text-rose-300 cursor-pointer"
+              >
+                <Heart className="h-3 w-3 fill-current" />
+                <span>{t("收藏")}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {filterTags.map((tag) => {
+              const cfg = TAG_CONFIG[tag];
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setFilterTags(filterTags.filter((item) => item !== tag))
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 cursor-pointer"
+                >
+                  <span>{cfg?.label || tag}</span>
+                  <X className="h-3 w-3 text-muted-foreground" />
+                </button>
+              );
+            })}
+            {(filterDateRange.start || filterDateRange.end) && (
+              <button
+                type="button"
+                onClick={() => setFilterDateRange({})}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 cursor-pointer"
+              >
+                <span>
+                  {filterDateRange.start
+                    ? formatDate(filterDateRange.start)
+                    : ""}
+                  {filterDateRange.start && filterDateRange.end ? " - " : ""}
+                  {filterDateRange.end ? formatDate(filterDateRange.end) : ""}
+                </span>
+                <X className="h-3 w-3 text-muted-foreground" />
+              </button>
+            )}
             <Button
-              onClick={fetchNextPage}
-              disabled={bucket.loading}
+              type="button"
               variant="ghost"
               size="sm"
-              title={
-                bucket.loading
-                  ? t("加载中")
-                  : bucket.error
-                    ? t("重试")
-                    : t("加载更多")
-              }
-              className="h-7 w-7 p-0 rounded-lg border border-primary/20 text-primary hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={resetFilters}
+              className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
             >
-              {bucket.loading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : bucket.error ? (
-                <CircleAlert className="h-3.5 w-3.5" />
-              ) : (
-                <Ellipsis className="h-3.5 w-3.5" />
-              )}
+              {t("清除")}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Gallery States */}
+      {isInitialLoading ? (
+        <FileGallerySkeleton viewMode={viewMode} />
+      ) : isInitialError ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-destructive/30 bg-destructive/5 py-14 px-6 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
+            <CircleAlert className="h-6 w-6" />
+          </div>
+          <p className="text-sm font-semibold text-foreground mb-1">
+            {t("加载文件失败")}
+          </p>
+          <p className="text-xs text-muted-foreground mb-4">
+            {t("请检查网络连接或登录状态后重试")}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void fetchNextPage()}
+            className="rounded-xl gap-1.5"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            {t("重试")}
+          </Button>
+        </div>
+      ) : isFilteredEmpty ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/50 py-14 px-6 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+            <SearchX className="h-6 w-6" />
+          </div>
+          <p className="text-sm font-semibold text-foreground mb-1">
+            {t("没有匹配的文件")}
+          </p>
+          <p className="text-xs text-muted-foreground mb-4">
+            {t("尝试调整搜索关键词或筛选条件")}
+          </p>
+          {hasActiveFilters && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={resetFilters}
+              className="rounded-xl gap-1.5"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t("清除")}
             </Button>
           )}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <FilterDropdown />
-          <SortTypeDropdown />
-          <ViewModeToggle />
-        </div>
-      </div>
+      ) : (
+        <FileViewRenderer viewMode={viewMode} files={currentFiles} />
+      )}
 
-      <FileViewRenderer viewMode={viewMode} files={currentFiles} />
-
-      {viewMode !== ViewMode.Masonry && (
+      {viewMode !== ViewMode.Masonry && files.length > 0 && (
         <Pagination
           totalItems={files.length}
           itemsPerPage={itemsPerPage}
@@ -157,13 +401,19 @@ export function FileGallery() {
 
       {viewMode === ViewMode.Masonry && bucket.hasMore && (
         <div className="flex justify-center py-8">
-          <button
+          <Button
             onClick={fetchNextPage}
             disabled={bucket.loading}
-            className="px-6 py-2 bg-primary/20 text-primary rounded-lg hover:bg-primary/30 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            variant="outline"
+            className="rounded-xl gap-2 px-6 bg-card"
           >
-            <ChevronDown className="h-4 w-4" />
-          </button>
+            {bucket.loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+            <span>{bucket.loading ? t("加载中") : t("加载更多")}</span>
+          </Button>
         </div>
       )}
     </PhotoProvider>

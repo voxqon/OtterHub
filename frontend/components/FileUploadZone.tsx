@@ -1,153 +1,173 @@
 "use client";
-import { t, useLocale } from "@/lib/i18n";
 
-import { useCallback, useRef, useState } from "react";
-import { Upload } from "lucide-react";
+import { t, useLocale } from "@/lib/i18n";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Upload, FolderUp, FileUp, Loader2 } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { uploadFileWithProgress, UploadHttpError } from "@/lib/api/file";
+import { createUploadQueue } from "@/lib/api/upload-queue";
 import {
-  completeChunkUpload,
-  uploadChunkInit,
-  uploadChunkWithProgress,
-  uploadFileWithProgress,
-} from "@/lib/api";
-import {
-  buildTmpFileKey,
-  formatFileSize,
-  getFileType,
-  cn,
-  processBatch,
-  getMissingChunkIndices,
-  scanFiles,
-} from "@/lib/utils";
+  runChunkUpload,
+  waitForUploadNetwork,
+  withUploadRateLimit,
+  type UploadStage,
+} from "@/lib/api/resumable-upload";
+import { formatFileSize, getFileType, cn, scanFiles } from "@/lib/utils";
 import { useFileDataStore } from "@/stores/file";
 import { nsfwDetector } from "@/lib/nsfw-detector";
 import { toast } from "sonner";
 import {
-  FileItem,
   FileTag,
   MAX_CHUNK_SIZE,
   MAX_FILENAME_LENGTH,
   MAX_FILE_SIZE,
 } from "@shared/types";
 import { useGeneralSettingsStore } from "@/stores/general-store";
-import { MAX_CONCURRENTS } from "@/lib/types";
+const runFile = createUploadQueue(2);
+
+interface UploadProgressItem {
+  name: string;
+  size: number;
+  percent: number;
+  stage: UploadStage;
+  error?: string;
+}
+
+function stageLabel(stage: UploadStage) {
+  switch (stage) {
+    case "queued":
+      return t("等待上传");
+    case "preparing":
+      return t("准备文件");
+    case "uploading":
+      return t("上传中...");
+    case "confirming":
+      return t("等待服务器确认");
+    case "waiting":
+      return t("稍候重试");
+    case "offline":
+      return t("等待网络恢复");
+    case "paused":
+      return t("已暂停");
+    case "failed":
+      return t("上传失败");
+    case "done":
+      return t("上传成功");
+  }
+}
 
 export function FileUploadZone() {
   useLocale();
   const addFileLocal = useFileDataStore((s) => s.addFileLocal);
   const { nsfwDetection, defaultUploadTags } = useGeneralSettingsStore();
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>(
-    {}
-  );
+  const [uploadProgress, setUploadProgress] = useState<
+    Record<string, UploadProgressItem>
+  >({});
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
+  const nextId = useRef(0);
+  const filesRef = useRef(new Map<string, File>());
+  const controllers = useRef(new Map<string, AbortController>());
 
-  const processFiles = useCallback(
-    async (files: FileList | File[]) => {
-      const fileArray = Array.isArray(files) ? files : Array.from(files);
-      if (!fileArray.length) return;
+  useEffect(() => {
+    const active = controllers.current;
+    return () => {
+      for (const controller of active.values()) controller.abort();
+    };
+  }, []);
 
-      // 重命名文件名过长的文件 (保留扩展名)
-      const processedFiles = fileArray.map((file) => {
-        if (file.name.length <= MAX_FILENAME_LENGTH) return file;
+  const dismiss = useCallback((id: string) => {
+    filesRef.current.delete(id);
+    setUploadProgress((previous) => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+  }, []);
 
-        const extIndex = file.name.lastIndexOf(".");
-        const ext = extIndex !== -1 ? file.name.substring(extIndex) : "";
-        const nameWithoutExt =
-          extIndex !== -1 ? file.name.substring(0, extIndex) : file.name;
-
-        // 截断文件名，预留扩展名空间
-        const truncatedName = nameWithoutExt.substring(
-          0,
-          MAX_FILENAME_LENGTH - ext.length
-        );
-        const newName = truncatedName + ext;
-
-        // 创建新文件对象
-        return new File([file], newName, {
-          type: file.type,
-          lastModified: file.lastModified,
+  const startFile = useCallback(
+    async (id: string, file: File) => {
+      if (controllers.current.has(id)) return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      controllers.current.set(id, controller);
+      const large = file.size > MAX_CHUNK_SIZE;
+      let submitted = false;
+      const update = (stage: UploadStage, percent?: number, error?: string) => {
+        setUploadProgress((previous) => {
+          const value = percent ?? previous[id]?.percent ?? 0;
+          const current = previous[id];
+          if (
+            current &&
+            current.stage === stage &&
+            current.percent === value &&
+            current.error === error
+          )
+            return previous;
+          return {
+            ...previous,
+            [id]: {
+              name: file.name,
+              size: file.size,
+              percent: value,
+              stage,
+              error,
+            },
+          };
         });
-      });
-
-      const uploadProgressMap: Record<string, number> = {};
-      setUploadProgress({});
-
-      let successCount = 0;
-      const failed: string[] = [];
-
-      /** 普通上传 */
-      const uploadNormalFile = async (file: File) => {
-        const tmpKey = buildTmpFileKey(file);
-        uploadProgressMap[tmpKey] = 0;
-        setUploadProgress({ ...uploadProgressMap });
-
-        try {
+      };
+      update("queued", 0);
+      try {
+        await runFile(async () => {
+          const fileType = getFileType(file.type, file.name);
+          if (large) {
+            const result = await runChunkUpload(
+              file,
+              {
+                fileType,
+                fileName: file.name,
+                fileSize: file.size,
+                totalChunks: Math.ceil(file.size / MAX_CHUNK_SIZE),
+                tags: defaultUploadTags,
+              },
+              { signal, onStage: update }
+            );
+            addFileLocal(
+              { name: result.key, metadata: result.metadata },
+              fileType
+            );
+            return;
+          }
+          await waitForUploadNetwork(signal, update);
+          update("preparing");
           const isUnsafe = nsfwDetection
             ? await nsfwDetector.isUnsafeImg(file)
             : false;
-          const key = await uploadFileWithProgress(
-            file,
-            { nsfw: isUnsafe, tags: defaultUploadTags },
-            (p) => {
-              uploadProgressMap[tmpKey] = p.percent;
-              setUploadProgress({ ...uploadProgressMap });
-            }
-          );
-
-          uploadProgressMap[tmpKey] = 100;
-          setUploadProgress({ ...uploadProgressMap });
-
-          const fileItem: FileItem = {
-            name: key,
-            metadata: {
-              fileName: file.name,
-              fileSize: file.size,
-              uploadedAt: Date.now(),
-              liked: false,
-              tags: Array.from(
-                new Set([
-                  ...defaultUploadTags,
-                  ...(isUnsafe ? [FileTag.NSFW] : []),
-                ])
-              ),
+          signal.throwIfAborted();
+          const key = await withUploadRateLimit(
+            async () => {
+              submitted = false;
+              update("queued");
+              return uploadFileWithProgress(
+                file,
+                { nsfw: isUnsafe, tags: defaultUploadTags },
+                (p) =>
+                  update(
+                    p.percent === 100 ? "confirming" : "uploading",
+                    Math.min(99, p.percent)
+                  ),
+                signal,
+                () => {
+                  submitted = true;
+                  update("uploading", 0);
+                }
+              );
             },
-          };
-
-          addFileLocal(fileItem, getFileType(file.type, file.name));
-          successCount++;
-        } catch (err) {
-          failed.push(`${file.name}: ${(err as Error).message}`);
-        } finally {
-          setTimeout(() => {
-            delete uploadProgressMap[tmpKey];
-            setUploadProgress({ ...uploadProgressMap });
-          }, 400);
-        }
-      };
-
-      /** 分片上传 */
-      const uploadChunkedFile = async (file: File) => {
-        if (file.size > MAX_FILE_SIZE) {
-          toast.warning(t("文件大小超过 {0}", formatFileSize(MAX_FILE_SIZE)));
-          return;
-        }
-
-        const tmpKey = buildTmpFileKey(file);
-        uploadProgressMap[tmpKey] = 0;
-        setUploadProgress({ ...uploadProgressMap });
-
-        try {
-          const fileType = getFileType(file.type, file.name);
-          const totalChunks = Math.ceil(file.size / MAX_CHUNK_SIZE);
-
-          const key = await uploadChunkInit({
-            fileType,
-            fileName: file.name,
-            fileSize: file.size,
-            totalChunks,
-            tags: defaultUploadTags,
-          });
+            signal,
+            update
+          );
           addFileLocal(
             {
               name: key,
@@ -156,200 +176,290 @@ export function FileUploadZone() {
                 fileSize: file.size,
                 uploadedAt: Date.now(),
                 liked: false,
-                tags: defaultUploadTags,
-                chunkInfo: { total: totalChunks, uploadedIndices: [] },
+                tags: Array.from(
+                  new Set([
+                    ...defaultUploadTags,
+                    ...(isUnsafe ? [FileTag.NSFW] : []),
+                  ])
+                ),
               },
             },
             fileType
           );
-
-          const missing = getMissingChunkIndices(totalChunks);
-          const uploadedBytesByChunk = new Map<number, number>();
-          const receipts: string[] = [];
-          let uploadedBytesTotal = 0;
-
-          const uploadOne = async (idx: number) => {
-            const start = idx * MAX_CHUNK_SIZE;
-            const end = Math.min(start + MAX_CHUNK_SIZE, file.size);
-            const chunk = file.slice(start, end);
-            const chunkSize = end - start;
-
-            const result = await uploadChunkWithProgress(
-              key,
-              idx,
-              chunk,
-              (p) => {
-                const loaded = Math.min(p.loaded, chunkSize);
-                const prev = uploadedBytesByChunk.get(idx) || 0;
-                if (loaded === prev) return;
-
-                uploadedBytesByChunk.set(idx, loaded);
-                uploadedBytesTotal += loaded - prev;
-
-                uploadProgressMap[tmpKey] = Math.min(
-                  99,
-                  Math.round((uploadedBytesTotal / file.size) * 100)
-                );
-                setUploadProgress({ ...uploadProgressMap });
-              }
+        }, signal);
+        update("done", 100);
+        filesRef.current.delete(id);
+        setTimeout(() => dismiss(id), 1600);
+      } catch (error) {
+        const uncertain =
+          !large &&
+          submitted &&
+          (!(error instanceof UploadHttpError) || error.status >= 500);
+        if (signal.aborted) {
+          if (large || uncertain)
+            update(
+              "paused",
+              undefined,
+              uncertain ? t("上传结果未知，重试前请先检查文件列表") : undefined
             );
-            receipts.push(result.receipt);
-
-            const prev = uploadedBytesByChunk.get(idx) || 0;
-            if (prev < chunkSize) {
-              uploadedBytesByChunk.set(idx, chunkSize);
-              uploadedBytesTotal += chunkSize - prev;
-            }
-
-            uploadProgressMap[tmpKey] = Math.min(
-              99,
-              Math.round((uploadedBytesTotal / file.size) * 100)
-            );
-            setUploadProgress({ ...uploadProgressMap });
-          };
-
-          // Limit nested concurrency when several large files are uploaded together.
-          await processBatch(missing, uploadOne, undefined, 2);
-          const metadata = await completeChunkUpload(key, receipts);
-          uploadProgressMap[tmpKey] = 100;
-          setUploadProgress({ ...uploadProgressMap });
-
-          const fileItem: FileItem = {
-            name: key,
-            metadata,
-          };
-
-          addFileLocal(fileItem, fileType);
-          successCount++;
-        } catch (err) {
-          failed.push(`${file.name}: ${(err as Error).message}`);
-        } finally {
-          setTimeout(() => {
-            delete uploadProgressMap[tmpKey];
-            setUploadProgress({ ...uploadProgressMap });
-          }, 400);
+          else dismiss(id);
+          return;
         }
-      };
-
-      /** 并发上传 */
-      await processBatch(
-        processedFiles,
-        (file) =>
-          file.size > MAX_CHUNK_SIZE
-            ? uploadChunkedFile(file)
-            : uploadNormalFile(file),
-        undefined,
-        MAX_CONCURRENTS
-      );
-
-      if (successCount > 0) {
-        toast.success(t("成功上传 {0} 个文件", successCount));
-      }
-
-      if (failed.length) {
-        toast.error(t("{0}个文件上传失败", failed.length), {
-          description: failed.join(", "),
-        });
+        update(
+          "failed",
+          undefined,
+          uncertain
+            ? t("上传结果未知，重试前请先检查文件列表")
+            : error instanceof Error
+              ? error.message
+              : t("上传失败")
+        );
+      } finally {
+        controllers.current.delete(id);
       }
     },
-    [addFileLocal, nsfwDetection, defaultUploadTags]
+    [addFileLocal, defaultUploadTags, dismiss, nsfwDetection]
   );
 
-  const handleFiles = async (files: FileList | File[]) => {
-    const fileArray = Array.isArray(files) ? files : Array.from(files);
-    if (!fileArray.length) return;
+  const handleFiles = useCallback(
+    (files: FileList | File[]) => {
+      for (let file of Array.from(files)) {
+        if (file.size > MAX_FILE_SIZE) {
+          toast.warning(t("文件大小超过 {0}", formatFileSize(MAX_FILE_SIZE)));
+          continue;
+        }
+        if (file.name.length > MAX_FILENAME_LENGTH) {
+          const extIndex = file.name.lastIndexOf(".");
+          const ext =
+            extIndex > 0 && file.name.length - extIndex < MAX_FILENAME_LENGTH
+              ? file.name.slice(extIndex)
+              : "";
+          const name =
+            file.name.slice(0, MAX_FILENAME_LENGTH - ext.length) + ext;
+          file = new File([file], name, {
+            type: file.type,
+            lastModified: file.lastModified,
+          });
+        }
+        const id = String(nextId.current++);
+        filesRef.current.set(id, file);
+        void startFile(id, file);
+      }
+    },
+    [startFile]
+  );
+  // Listen for Header / EmptyState upload trigger event
+  useEffect(() => {
+    const onTrigger = () => {
+      fileInputRef.current?.click();
+    };
+    window.addEventListener("otterhub:trigger-upload", onTrigger);
+    return () =>
+      window.removeEventListener("otterhub:trigger-upload", onTrigger);
+  }, []);
 
-    processFiles(fileArray);
-  };
+  // Full-window file drag-and-drop listener
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types || []).includes("Files");
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepthRef.current += 1;
+      setIsDragging(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setIsDragging(false);
+    };
+    const onDrop = async (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setIsDragging(false);
+
+      if (e.dataTransfer?.items) {
+        const files = await scanFiles(e.dataTransfer.items);
+        void handleFiles(files);
+      } else if (e.dataTransfer?.files) {
+        void handleFiles(e.dataTransfer.files);
+      }
+    };
+
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [handleFiles]);
+
+  const progressEntries = Object.entries(uploadProgress);
 
   return (
-    <div className="mb-8">
-      <div
-        onDrop={async (e) => {
-          e.preventDefault();
-          setIsDragging(false);
+    <div className="mb-5">
+      {/* Full-screen drop overlay when dragging files over window */}
+      {isDragging && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-6 animate-in fade-in duration-150 pointer-events-none">
+          <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-card/95 px-10 py-12 text-center shadow-2xl max-w-md w-full">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/25">
+              <FolderUp className="h-8 w-8" />
+            </div>
+            <p className="text-lg font-bold text-foreground">
+              {t("松开鼠标即可极速上传")}
+            </p>
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {t("支持图片、音频、视频及文档，多文件与大文件自动分片上传")}
+            </p>
+          </div>
+        </div>
+      )}
 
-          if (e.dataTransfer.items) {
-            const files = await scanFiles(e.dataTransfer.items);
-            handleFiles(files);
-          } else {
-            handleFiles(e.dataTransfer.files);
+      {/* Compact, tactile drop strip */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => fileInputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            fileInputRef.current?.click();
           }
         }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onClick={() => fileInputRef.current?.click()}
         className={cn(
-          "relative border border-dashed rounded-2xl p-6 sm:p-8 text-center cursor-pointer transition-all duration-300 backdrop-blur-xl group overflow-hidden shadow-xs",
+          "group relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-dashed px-4 py-3.5 sm:px-5 cursor-pointer transition-all duration-200",
           isDragging
-            ? "border-primary bg-primary/10 shadow-lg shadow-primary/10 scale-[1.008]"
-            : "border-glass-border bg-glass-bg/60 hover:bg-glass-bg/90 hover:border-primary/40 hover:shadow-md hover:shadow-black/5"
+            ? "border-primary bg-primary/10"
+            : "border-border bg-card/75 hover:border-primary/50 hover:bg-card shadow-2xs"
         )}
       >
-        <div className="absolute inset-0 bg-linear-to-b from-primary/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col items-center justify-center">
-          <div
-            className={cn(
-              "w-12 h-12 rounded-2xl flex items-center justify-center mb-3 transition-all duration-300 shadow-xs",
-              isDragging
-                ? "bg-primary text-primary-foreground scale-110 rotate-3 shadow-primary/30"
-                : "bg-secondary/60 text-foreground/60 group-hover:bg-primary/15 group-hover:text-primary group-hover:scale-105"
-            )}
-          >
-            <Upload className="h-5 w-5 transition-transform" />
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+            <Upload className="h-4.5 w-4.5" />
           </div>
-
-          <p
-            className={cn(
-              "text-sm font-medium transition-colors mb-1",
-              isDragging
-                ? "text-primary"
-                : "text-foreground/80 group-hover:text-foreground"
-            )}
-          >
-            {isDragging
-              ? t("松开鼠标即可极速上传")
-              : t("拖拽文件到此处，或点击浏览本地文件")}
-          </p>
-
-          <p className="text-xs text-foreground/45 transition-colors">
-            {t("支持图片、音频、视频及文档，多文件与大文件自动分片上传")}
-          </p>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground truncate">
+              {t("拖拽文件到此处，或点击浏览本地文件")}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t("大文件中断后，重新选择原文件即可续传。")}
+            </p>
+          </div>
         </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          tabIndex={-1}
+          className="hidden sm:inline-flex shrink-0 rounded-xl gap-1.5 font-medium"
+        >
+          <FileUp className="h-3.5 w-3.5" />
+          {t("选择文件")}
+        </Button>
 
         <input
           ref={fileInputRef}
           type="file"
           multiple
-          onChange={(e) => e.target.files && handleFiles(e.target.files)}
+          onChange={(e) => {
+            if (e.target.files) {
+              void handleFiles(e.target.files);
+              e.target.value = "";
+            }
+          }}
           className="hidden"
         />
       </div>
 
-      {Object.keys(uploadProgress).length > 0 && (
-        <div className="mt-4 space-y-2.5">
-          {Object.entries(uploadProgress).map(([k, v]) => (
+      {/* Active Upload Progress List */}
+      {progressEntries.length > 0 && (
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {progressEntries.map(([key, item]) => (
             <div
-              key={k}
-              className="bg-card/70 backdrop-blur-lg p-3 rounded-xl border border-glass-border shadow-xs animate-in fade-in slide-in-from-top-1 duration-200"
+              key={key}
+              className="rounded-xl border border-border bg-card p-3 shadow-xs animate-in fade-in slide-in-from-top-1 duration-200"
             >
-              <div className="flex justify-between items-center text-xs mb-1.5 text-foreground/80 font-medium">
-                <span className="flex items-center gap-1.5">
-                  <span className="inline-block w-2 h-2 rounded-full bg-primary animate-ping" />
-                  {t("上传中...")}
+              <div className="flex items-center justify-between gap-2 text-xs mb-2">
+                <span className="flex items-center gap-2 min-w-0 font-medium text-foreground">
+                  {!["done", "paused", "failed"].includes(item.stage) && (
+                    <Loader2
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 animate-spin text-primary"
+                    />
+                  )}
+                  <span className="truncate" title={item.name}>
+                    {item.name}
+                  </span>
                 </span>
-                <span className="font-mono text-primary font-semibold">
-                  {v}%
+                <span className="shrink-0 font-mono text-primary font-semibold tabular-nums">
+                  {item.percent}%
                 </span>
               </div>
               <Progress
-                value={v}
-                className="h-1.5 bg-secondary/60 rounded-full"
+                aria-label={item.name}
+                value={item.percent}
+                className="h-1.5 rounded-full"
               />
+              <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                <span role="status">{stageLabel(item.stage)}</span>
+                <span className="font-mono tabular-nums">
+                  {formatFileSize(item.size)}
+                </span>
+              </div>
+              {item.error && (
+                <p className="mt-2 break-words text-xs text-muted-foreground">
+                  {item.error}
+                </p>
+              )}
+              {item.stage !== "done" && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {item.stage === "paused" || item.stage === "failed" ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const file = filesRef.current.get(key);
+                          if (file) void startFile(key, file);
+                        }}
+                      >
+                        {item.size > MAX_CHUNK_SIZE ? t("继续上传") : t("重试")}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => dismiss(key)}
+                      >
+                        {t("关闭")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => controllers.current.get(key)?.abort()}
+                    >
+                      {item.size > MAX_CHUNK_SIZE
+                        ? t("暂停上传")
+                        : t("取消上传")}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>

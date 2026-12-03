@@ -260,7 +260,7 @@ curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
    - 前端携带全部凭据发送 `POST /upload/chunk/complete`
    - 后端校验分片完整性、大小与签名后，一次写入最终清单
    - 响应中返回完整元数据，界面立即更新，无需轮询进度或刷新页面
-   - 续传时仅查询一次已确认的分片进度
+   - 网页可暂停分片上传。刷新后重新选择同一文件可恢复原会话，先核对已确认的分片
 
 ### 文件下载
 
@@ -271,7 +271,7 @@ curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
    - 解析 chunks 数组中的 file_id
 
 2. **流式拉取**
-   - 从 Telegram API 流式拉取所有分片
+   - 从 Telegram 或 R2 按需流式读取，不拼接整文件到内存
    - 支持 HTTP Range 请求
    - 边拉取边返回给客户端
 
@@ -279,6 +279,9 @@ curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
    - 支持 Range 请求头
    - 支持普通范围、开放结束范围和后缀范围，例如 `bytes=0-99`、`bytes=100-`、`bytes=-100`
    - 合法范围返回 206，无法满足或不支持的多范围请求返回 416
+   - 公开小文件预览可由已缓存的完整响应提供 Range。鉴权和私有标签检查先于缓存查询
+
+本地请求数、存储操作数、复测命令和验证范围见[上传与下载验证记录](docs/storage-optimization.md)。
 
 ### 数据存储结构
 

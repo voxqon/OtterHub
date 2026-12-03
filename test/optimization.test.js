@@ -70,6 +70,7 @@ describe("Optimization regressions", function () {
   let server;
   let origin;
   let listHandler;
+  let uploadHandler;
   let requestCounts;
   const originalWindow = global.window;
   const originalStorage = global.localStorage;
@@ -114,6 +115,8 @@ describe("Optimization regressions", function () {
     server = http.createServer(async (req, res) => {
       requestCounts[req.url] = (requestCounts[req.url] || 0) + 1;
       if (req.url.startsWith("/file/list")) return listHandler(req, res);
+      if (req.url.startsWith("/upload/") && uploadHandler)
+        return uploadHandler(req, res);
       await new Promise((resolve) => setTimeout(resolve, 15));
       const transient =
         req.url === "/transient" && requestCounts[req.url] === 1;
@@ -304,6 +307,268 @@ describe("Optimization regressions", function () {
     const adapter = new api.TGAdapter(makeEnv(), "oh_file_url");
     assert.equal(await adapter.getFileMetadataWithValue("missing"), null);
     await assert.rejects(adapter.moveToTrash("missing"), /File not found/);
+  });
+
+  it("reuses the first R2 bytes when the receipt is missing and rejects writes with the wrong length", async () => {
+    const kv = new MemoryKV();
+    const key = "doc:chunk_recovery.bin";
+    await kv.put(key, "", { metadata: makeMetadata(4) });
+    let object;
+    let heads = 0;
+    const bucket = {
+      async put(_, bytes, options) {
+        assert.equal(options.onlyIf.get("If-None-Match"), "*");
+        if (object) return null;
+        object = bytes;
+        return { size: object.size };
+      },
+      async head() {
+        heads++;
+        return { size: object.size };
+      },
+    };
+    const first = new api.R2Adapter(
+      { oh_file_url: kv, oh_file_r2: bucket },
+      "oh_file_r2",
+      "oh_file_url"
+    );
+    await first.uploadChunk(key, 0, new Blob(["abcd"]));
+    await kv.delete(api.chunkReceiptKey(key, 0));
+    const retry = await first.uploadChunk(key, 0, new Blob(["efgh"]));
+    assert.equal(await object.text(), "abcd");
+    assert.equal(retry.chunk.size, 4);
+    assert.equal(heads, 1);
+    await kv.delete(api.chunkReceiptKey(key, 0));
+    object = new Blob(["shorter metadata"]);
+    await assert.rejects(
+      first.uploadChunk(key, 0, new Blob(["efgh"])),
+      /Stored chunk size/
+    );
+  });
+
+  it("cleans up incomplete R2 parts on explicit permanent deletion", async () => {
+    const kv = new MemoryKV();
+    const key = "trash:doc:chunk_id.bin";
+    await kv.put(key, "", {
+      metadata: makeMetadata(api.MAX_CHUNK_SIZE + 4, 2),
+    });
+    let deleted;
+    const adapter = new api.R2Adapter(
+      {
+        oh_file_url: kv,
+        oh_file_r2: {
+          async delete(keys) {
+            deleted = keys;
+          },
+        },
+      },
+      "oh_file_r2",
+      "oh_file_url"
+    );
+    assert.deepEqual(await adapter.delete(key), { isDeleted: true });
+    assert.deepEqual(deleted, [
+      "doc:chunk_id.bin",
+      "chunk_id.bin_0",
+      "chunk_id.bin_1",
+    ]);
+  });
+
+  it("limits cache reuse to authorized public bytes and never caches a partial response", async () => {
+    const kv = new MemoryKV();
+    const env = { ...makeEnv(kv), TG_BOT_TOKEN: undefined };
+    const key = "doc:range-cache.txt";
+    const file = {
+      fileName: "test.txt",
+      fileSize: 6,
+      uploadedAt: Date.now(),
+      tags: [],
+    };
+    await kv.put(key, "", { metadata: file });
+    const bytes = new Blob(["ABCDEF"]);
+    let reads = 0;
+    let puts = 0;
+    let matches = 0;
+    let full;
+    const original = global.caches;
+    global.caches = {
+      async open() {
+        return {
+          async match(request) {
+            matches++;
+            if (!full) return;
+            if (!request.headers.has("Range")) return new Response(full);
+            assert.equal(request.headers.get("Range"), "bytes=4-5");
+            return new Response(full.slice(4), {
+              status: 206,
+              headers: { "Content-Range": "bytes 4-5/6" },
+            });
+          },
+          async put(_request, response) {
+            puts++;
+            full = await response.text();
+          },
+        };
+      },
+    };
+    env.oh_file_r2 = {
+      async get(_, options) {
+        reads++;
+        return {
+          size: bytes.size,
+          httpEtag: '"fixture"',
+          writeHttpMetadata() {},
+          body: (options ? bytes.slice(4) : bytes).stream(),
+        };
+      },
+    };
+    const pending = [];
+    const get = (headers = {}) =>
+      api.app.request(`/file/${key}`, { headers }, env, {
+        waitUntil(promise) {
+          pending.push(promise);
+        },
+      });
+    try {
+      assert.equal(await (await get({ Range: "bytes=-2" })).text(), "EF");
+      assert.equal(puts, 0);
+      assert.equal(await (await get()).text(), "ABCDEF");
+      await Promise.all(pending);
+      assert.equal(puts, 1);
+      const hot = await get({ Range: "bytes=-2" });
+      assert.equal(hot.status, 206);
+      assert.equal(await hot.text(), "EF");
+      assert.equal(reads, 2, "hot range has no origin read");
+      const publicMatches = matches;
+      await kv.put(key, "", { metadata: { ...file, tags: ["private"] } });
+      assert.equal((await get({ Range: "bytes=-2" })).status, 401);
+      const privateRange = await get({ ...auth, Range: "bytes=-2" });
+      assert.equal(await privateRange.text(), "EF");
+      assert.match(
+        privateRange.headers.get("Cache-Control"),
+        /private, no-store/
+      );
+      assert.equal(matches, publicMatches);
+      assert.equal(puts, 1);
+    } finally {
+      global.caches = original;
+    }
+  });
+
+  it("removes a paused upload from the queue before it reaches the network", async () => {
+    const submit = api.createUploadQueue(1);
+    let release;
+    const first = submit(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+    const controller = new AbortController();
+    const cancelled = submit(
+      () => assert.fail("cancelled task went online"),
+      controller.signal
+    );
+    const next = submit(() => "next");
+    controller.abort();
+    await assert.rejects(cancelled, { name: "AbortError" });
+    release();
+    await first;
+    assert.equal(await next, "next");
+  });
+
+  it("resumes the same browser session after a lost chunk response and skips confirmed bytes", async () => {
+    const originalXhr = global.XMLHttpRequest;
+    const key = "doc:chunk_mock.bin";
+    const file = new File(
+      [new Uint8Array(api.MAX_CHUNK_SIZE), "rest"],
+      "resume.bin",
+      { lastModified: 42 }
+    );
+    const payload = {
+      fileType: "doc",
+      fileName: file.name,
+      fileSize: file.size,
+      totalChunks: 2,
+    };
+    const sent = [];
+    let initializations = 0;
+    let progressReads = 0;
+    let failSecond = true;
+    const storageKey = `otterhub:upload:${origin}:${await api.fileFingerprint(file)}`;
+    uploadHandler = async (request, response) => {
+      const url = new URL(request.url, origin);
+      const json = (data) => {
+        response.setHeader("Content-Type", "application/json");
+        response.end(JSON.stringify({ success: true, data }));
+      };
+      if (url.pathname.endsWith("/init")) {
+        initializations++;
+        return json(key);
+      }
+      if (url.pathname.endsWith("/progress")) {
+        progressReads++;
+        assert.equal(url.searchParams.get("key"), key);
+        return json({ total: 2, uploadedIndices: [0], receipts: ["first"] });
+      }
+      const parts = [];
+      for await (const entry of request) parts.push(entry);
+      const body = JSON.parse(Buffer.concat(parts));
+      assert.deepEqual(body, { key, receipts: ["first", "second"] });
+      return json({ fileName: file.name });
+    };
+    global.XMLHttpRequest = class {
+      upload = {};
+      open() {}
+      getResponseHeader() {
+        return null;
+      }
+      send(body) {
+        const index = Number(body.get("chunkIndex"));
+        assert.equal(body.get("key"), key);
+        sent.push(index);
+        queueMicrotask(() => {
+          this.status = index === 1 && failSecond ? 503 : 200;
+          this.responseText = JSON.stringify({
+            success: this.status === 200,
+            data: {
+              chunkIndex: index,
+              receipt: index === 0 ? "first" : "second",
+            },
+          });
+          this.onload();
+          this.onloadend();
+        });
+      }
+    };
+    try {
+      const start = () =>
+        api.runChunkUpload(file, payload, {
+          signal: new AbortController().signal,
+        });
+      await assert.rejects(start());
+      assert.deepEqual(sent, [0, 1]);
+      await assert.rejects(start());
+      assert.deepEqual(
+        sent,
+        [0, 1],
+        "an uncertain part is not immediately resent"
+      );
+      const saved = JSON.parse(global.localStorage.getItem(storageKey));
+      assert.equal(saved.key, key);
+      assert.equal(Object.hasOwn(saved, "receipts"), false);
+      saved.uncertainUntil[1] = 0;
+      global.localStorage.setItem(storageKey, JSON.stringify(saved));
+      failSecond = false;
+      assert.equal((await start()).key, key);
+      assert.deepEqual(sent, [0, 1, 1]);
+      assert.equal(initializations, 1);
+      assert.equal(progressReads, 3);
+      assert.equal(global.localStorage.getItem(storageKey), null);
+    } finally {
+      global.localStorage.removeItem(storageKey);
+      uploadHandler = undefined;
+      global.XMLHttpRequest = originalXhr;
+    }
   });
 
   it("requires authentication for file mutations and trash reads with static-looking extensions", async () => {
@@ -836,19 +1101,65 @@ describe("Optimization regressions", function () {
         );
       });
 
-      it("honors Telegram rate limits and retries an HTML gateway error", async () => {
-        for (const token of ["rate", "html"]) {
-          const env = { ...makeEnv(), TG_BOT_TOKEN: token };
-          const adapter = new api.TGAdapter(env, "oh_file_url");
-          await adapter.uploadFile(new File(["test"], "test.bin"), {
-            ...makeMetadata(4),
-            chunkInfo: undefined,
-          });
-          const calls = (await stats()).calls.filter(
-            (call) => call.path === `/bot${token}/sendDocument`
-          );
-          assert.equal(calls.length, 2);
-        }
+      it("honors a confirmed Telegram rate limit without resending an ambiguous gateway failure", async () => {
+        const upload = (token) =>
+          new api.TGAdapter(
+            { ...makeEnv(), TG_BOT_TOKEN: token },
+            "oh_file_url"
+          ).uploadFile(new File(["test"], "test.bin"), makeMetadata(4));
+        await upload("rate");
+        await assert.rejects(upload("html"), /outcome is unknown/);
+        const calls = (await stats()).calls;
+        assert.equal(
+          calls.filter((call) => call.path === "/botrate/sendDocument").length,
+          2
+        );
+        assert.equal(
+          calls.filter((call) => call.path === "/bothtml/sendDocument").length,
+          1
+        );
+      });
+
+      it("returns a long Telegram rate limit with Retry-After instead of resending", async () => {
+        const env = { ...makeEnv(), TG_BOT_TOKEN: "long-rate" };
+        const form = new FormData();
+        form.append("file", new File(["test"], "test.bin"));
+        const response = await send(env, "/upload", {
+          method: "POST",
+          body: form,
+        });
+        assert.equal(response.status, 429);
+        assert.equal(response.headers.get("Retry-After"), "40");
+        assert.equal(
+          (await stats()).calls.filter(
+            (call) => call.path === "/botlong-rate/sendDocument"
+          ).length,
+          1
+        );
+      });
+
+      it("streams only the requested bytes even when Telegram ignores a cross-part range", async () => {
+        const env = { ...makeEnv(), TG_BOT_TOKEN: "ignore-range" };
+        const key = "doc:chunk_ignored.bin";
+        await env.oh_file_url.put(
+          key,
+          JSON.stringify([
+            { idx: 0, size: 6, file_id: "part-0" },
+            { idx: 1, size: 9, file_id: "part-1" },
+          ]),
+          {
+            metadata: {
+              ...makeMetadata(15, 2),
+              chunkInfo: { total: 2, uploadedIndices: [0, 1] },
+            },
+          }
+        );
+        const response = await send(env, `/file/${key}/download`, {
+          headers: { Range: "bytes=4-8" },
+        });
+        assert.equal(response.status, 206);
+        assert.equal(response.headers.get("Content-Range"), "bytes 4-8/15");
+        assert.equal(await response.text(), "EF123");
       });
 
       it("does not repeat requests rejected for authorization or bad input", async () => {

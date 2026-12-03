@@ -539,7 +539,7 @@ export function BatchOperationsBar() {
     return (
       <Badge
         variant="secondary"
-        className="group gap-1 bg-white/20 text-primary-foreground border-none cursor-pointer transition-colors"
+        className="group gap-1 bg-muted text-foreground/80 hover:bg-destructive/15 hover:text-destructive border border-border/70 cursor-pointer transition-colors font-mono tabular-nums"
         onClick={onClear}
         title={t("清空选中「{0}」", typeNames[type])}
       >
@@ -553,11 +553,11 @@ export function BatchOperationsBar() {
   /** ===== UI ===== */
   return (
     <>
-      <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 animate-in slide-in-from-bottom-4 w-[calc(100%-2rem)] max-w-max">
-        <div className="flex items-center gap-2 md:gap-4 rounded-full border border-glass-border bg-linear-to-r from-primary/90 to-accent/90 px-4 md:px-6 py-2.5 md:py-3 shadow-2xl backdrop-blur-xl">
+      <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 animate-in slide-in-from-bottom-4 w-[calc(100%-1.5rem)] max-w-max">
+        <div className="flex items-center gap-1.5 sm:gap-3 rounded-2xl border border-border bg-popover/95 px-3 sm:px-4 py-2 shadow-2xl backdrop-blur-xl">
           {/* 选中统计 */}
           <div className="flex items-center gap-2">
-            <span className="text-xs md:text-sm font-medium text-primary-foreground whitespace-nowrap">
+            <span className="inline-flex items-center rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground whitespace-nowrap font-mono tabular-nums">
               {t("已选择 {0} 项", totalCount)}
             </span>
             {/* 跨类型统计标签 */}
@@ -575,37 +575,43 @@ export function BatchOperationsBar() {
             )}
           </div>
 
-          <div className="flex items-center gap-1 md:gap-2">
+          <div className="h-5 w-px bg-border mx-0.5" />
+
+          <div className="flex items-center gap-1">
             <Button
               size="sm"
               variant="ghost"
-              className="text-primary-foreground hover:bg-primary-foreground/10 px-2 md:px-3"
+              className="h-8 rounded-xl px-2 sm:px-3 text-foreground hover:bg-muted gap-1.5"
               onClick={handleBatchDownload}
               title={t("下载")}
             >
-              <Download className="md:mr-2 h-4 w-4" />
-              <span className="hidden md:inline">{t("下载")}</span>
+              <Download className="h-4 w-4 text-primary" />
+              <span className="hidden sm:inline text-xs font-medium">
+                {t("下载")}
+              </span>
             </Button>
 
             <Button
               size="sm"
               variant="ghost"
-              className="text-primary-foreground hover:bg-primary-foreground/10 px-2 md:px-3"
+              className="h-8 rounded-xl px-2 sm:px-3 text-destructive hover:bg-destructive/10 hover:text-destructive gap-1.5"
               onClick={handleBatchDelete}
               title={t("删除")}
             >
-              <Trash2 className="md:mr-2 h-4 w-4 text-red-400" />
-              <span className="hidden md:inline">{t("删除")}</span>
+              <Trash2 className="h-4 w-4" />
+              <span className="hidden sm:inline text-xs font-medium">
+                {t("删除")}
+              </span>
             </Button>
-
-            <div className="h-6 w-px bg-primary-foreground/20 mx-1" />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
-                  variant="ghost"
-                  className="text-primary-foreground hover:bg-primary-foreground/10"
+                  variant="outline"
+                  title={t("更多操作")}
+                  aria-label={t("更多操作")}
+                  className="h-8 rounded-xl px-2.5 gap-1.5"
                 >
                   <Toolbox className="h-4 w-4" />
                 </Button>
@@ -614,7 +620,7 @@ export function BatchOperationsBar() {
               <DropdownMenuContent
                 align="end"
                 side="top"
-                className="min-w-[180px] border-glass-border bg-popover"
+                className="min-w-[190px] rounded-xl border-border bg-popover shadow-xl"
               >
                 <DropdownMenuItem
                   onClick={() => {
@@ -625,25 +631,25 @@ export function BatchOperationsBar() {
                       addSelection(names, activeType);
                     }
                   }}
-                  className="cursor-pointer text-foreground hover:bg-secondary/50"
+                  className="cursor-pointer"
                 >
-                  <Check className="mr-2 h-4 w-4 text-blue-400" />
+                  <Check className="mr-2 h-4 w-4 text-primary" />
                   {isAllSelected ? t("取消本页全选") : t("全选当前页")}
                 </DropdownMenuItem>
 
                 <DropdownMenuItem
                   onClick={() => setShowBatchTags(true)}
-                  className="cursor-pointer text-foreground hover:bg-secondary/50"
+                  className="cursor-pointer"
                 >
-                  <Tag className="mr-2 h-4 w-4 text-blue-400" />
+                  <Tag className="mr-2 h-4 w-4 text-muted-foreground" />
                   {t("编辑标签")}
                 </DropdownMenuItem>
 
                 <DropdownMenuItem
                   onClick={() => setShowBatchRename(true)}
-                  className="cursor-pointer text-foreground hover:bg-secondary/50"
+                  className="cursor-pointer"
                 >
-                  <FilePen className="mr-2 h-4 w-4 text-blue-400" />
+                  <FilePen className="mr-2 h-4 w-4 text-muted-foreground" />
                   {t("重命名")}
                 </DropdownMenuItem>
 
@@ -657,17 +663,17 @@ export function BatchOperationsBar() {
                     }
                     setShowBatchShare(true);
                   }}
-                  className="cursor-pointer text-foreground hover:bg-secondary/50"
+                  className="cursor-pointer"
                 >
-                  <Share2 className="mr-2 h-4 w-4 text-blue-400" />
+                  <Share2 className="mr-2 h-4 w-4 text-muted-foreground" />
                   {t("打包分享")}
                 </DropdownMenuItem>
 
                 <DropdownMenuItem
                   onClick={handleBatchCopy}
-                  className="cursor-pointer text-foreground hover:bg-secondary/50"
+                  className="cursor-pointer"
                 >
-                  <Copy className="mr-2 h-4 w-4 text-blue-400" />
+                  <Copy className="mr-2 h-4 w-4 text-muted-foreground" />
                   {t("复制链接")}
                 </DropdownMenuItem>
 
@@ -675,20 +681,21 @@ export function BatchOperationsBar() {
 
                 <DropdownMenuItem
                   onClick={handleBatchPermanentDelete}
-                  className="cursor-pointer text-red-500 hover:bg-red-50 focus:text-red-500 focus:bg-red-50"
+                  className="cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10"
                 >
-                  <Trash2 className="mr-2 h-4 w-4 text-red-500" />
+                  <Trash2 className="mr-2 h-4 w-4" />
                   {t("彻底删除")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
 
             <Button
-              size="sm"
+              size="icon"
               variant="ghost"
-              className="text-primary-foreground hover:bg-primary-foreground/10"
+              className="h-8 w-8 rounded-xl text-muted-foreground hover:text-foreground"
               onClick={clearAllSelection}
               title={t("清空全部选中")}
+              aria-label={t("清空全部选中")}
             >
               <X className="h-4 w-4" />
             </Button>

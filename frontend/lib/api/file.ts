@@ -24,6 +24,16 @@ export type UploadProgress = {
 
 export type ChunkProcessingProgress = ChunkUploadProgress;
 
+export class UploadHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfter: string | null = null
+  ) {
+    super(message);
+  }
+}
+
 function redirectToLoginIfNeeded() {
   if (typeof window === "undefined") return;
   if (window.location.pathname.startsWith("/login")) return;
@@ -50,7 +60,9 @@ async function parseApiResponse<T>(raw: string): Promise<T> {
 function xhrPostForm<T>(
   url: string,
   form: FormData,
-  onProgress?: (p: UploadProgress) => void
+  onProgress?: (p: UploadProgress) => void,
+  signal?: AbortSignal,
+  onStart?: () => void
 ): Promise<T> {
   return runUpload(
     () =>
@@ -59,6 +71,9 @@ function xhrPostForm<T>(
         xhr.open("POST", url, true);
         xhr.withCredentials = true;
         xhr.timeout = 180_000;
+        const abort = () => xhr.abort();
+        signal?.addEventListener("abort", abort, { once: true });
+        xhr.onloadend = () => signal?.removeEventListener("abort", abort);
 
         xhr.upload.onprogress = (e) => {
           if (!onProgress) return;
@@ -77,7 +92,15 @@ function xhrPostForm<T>(
           }
 
           if (xhr.status < 200 || xhr.status >= 300) {
-            reject(new Error(xhr.responseText || `HTTP ${xhr.status}`));
+            reject(
+              new UploadHttpError(
+                xhr.status === 429
+                  ? t("服务限流，请稍后重试")
+                  : `HTTP ${xhr.status}`,
+                xhr.status,
+                xhr.getResponseHeader("Retry-After")
+              )
+            );
             return;
           }
 
@@ -90,12 +113,20 @@ function xhrPostForm<T>(
         };
 
         xhr.onerror = () => reject(new Error(t("网络错误")));
-        xhr.onabort = () => reject(new Error(t("请求已取消")));
+        xhr.onabort = () =>
+          reject(signal?.reason ?? new Error(t("请求已取消")));
         xhr.ontimeout = () =>
           reject(new Error(t("上传超时，请重试或继续上传")));
 
-        xhr.send(form);
-      })
+        onStart?.();
+        try {
+          xhr.send(form);
+        } catch (error) {
+          signal?.removeEventListener("abort", abort);
+          reject(error);
+        }
+      }),
+    signal
   );
 }
 
@@ -109,7 +140,9 @@ export async function uploadFile(file: File, nsfw?: boolean): Promise<string> {
 export async function uploadFileWithProgress(
   file: File,
   options: SingleUploadPayload,
-  onProgress?: (p: UploadProgress) => void
+  onProgress?: (p: UploadProgress) => void,
+  signal?: AbortSignal,
+  onStart?: () => void
 ): Promise<string> {
   const form = new FormData();
   form.append("file", file);
@@ -117,19 +150,38 @@ export async function uploadFileWithProgress(
   form.append("tags", JSON.stringify(options.tags ?? []));
 
   const url = `${API_URL}/upload`;
-  return xhrPostForm<string>(url, form, onProgress);
+  return xhrPostForm<string>(url, form, onProgress, signal, onStart);
+}
+
+async function unwrapUpload<T>(pending: Promise<Response>): Promise<T> {
+  const res = await pending;
+  try {
+    return await unwrap<T>(res);
+  } catch (error) {
+    if (!res.ok)
+      throw new UploadHttpError(
+        (error as Error).message,
+        res.status,
+        res.headers.get("Retry-After")
+      );
+    throw error;
+  }
 }
 
 /**
  * 初始化分片上传
  */
 export async function uploadChunkInit(
-  payload: ChunkUploadInitPayload
+  payload: ChunkUploadInitPayload,
+  signal?: AbortSignal
 ): Promise<string> {
-  return unwrap<string>(
-    client.upload.chunk.init.$post({
-      json: payload,
-    })
+  return unwrapUpload<string>(
+    client.upload.chunk.init.$post(
+      {
+        json: payload,
+      },
+      { init: { signal } }
+    )
   );
 }
 
@@ -148,7 +200,9 @@ export async function uploadChunkWithProgress(
   key: string,
   chunkIndex: number,
   chunkFile: File | Blob,
-  onProgress?: (p: UploadProgress) => void
+  onProgress?: (p: UploadProgress) => void,
+  signal?: AbortSignal,
+  onStart?: () => void
 ): Promise<ChunkUploadResult> {
   const form = new FormData();
   form.append("key", key);
@@ -157,25 +211,33 @@ export async function uploadChunkWithProgress(
   form.append("returnReceipt", "true");
 
   const url = `${API_URL}/upload/chunk`;
-  return xhrPostForm<ChunkUploadResult>(url, form, onProgress);
+  return xhrPostForm<ChunkUploadResult>(url, form, onProgress, signal, onStart);
 }
 
 export async function completeChunkUpload(
   key: string,
-  receipts: string[]
+  receipts: string[],
+  signal?: AbortSignal
 ): Promise<FileMetadata> {
-  return unwrap<FileMetadata>(
-    client.upload.chunk.complete.$post({ json: { key, receipts } })
+  return unwrapUpload<FileMetadata>(
+    client.upload.chunk.complete.$post(
+      { json: { key, receipts } },
+      { init: { signal } }
+    )
   );
 }
 
 export async function getUploadChunkProgress(
-  key: string
+  key: string,
+  signal?: AbortSignal
 ): Promise<ChunkProcessingProgress> {
-  return unwrap<ChunkProcessingProgress>(
-    client.upload.chunk.progress.$get({
-      query: { key },
-    })
+  return unwrapUpload<ChunkProcessingProgress>(
+    client.upload.chunk.progress.$get(
+      {
+        query: { key },
+      },
+      { init: { signal } }
+    )
   );
 }
 

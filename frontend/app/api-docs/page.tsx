@@ -1,8 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Copy, Download } from "lucide-react";
+import { Check, Copy, Download } from "lucide-react";
 import { toast } from "sonner";
 import { ApiPageShell } from "@/components/api/ApiPageShell";
 import { Button } from "@/components/ui/button";
@@ -14,26 +14,33 @@ const getBase = () => API_URL;
 const getServerBase = () => "https://your-otterhub.example";
 
 function Code({ children }: { children: string }) {
+  const [copied, setCopied] = useState(false);
   return (
     <div className="relative min-w-0">
       <Button
         size="icon"
-        variant="ghost"
-        className="absolute right-2 top-2 h-7 w-7 bg-muted"
+        variant="outline"
+        className="absolute right-2.5 top-2.5 h-7 w-7 rounded-lg bg-card"
         title={t("复制")}
         aria-label={t("复制")}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(children);
+            setCopied(true);
             toast.success(t("已复制"));
+            setTimeout(() => setCopied(false), 1800);
           } catch {
             toast.error(t("复制失败"));
           }
         }}
       >
-        <Copy className="h-3.5 w-3.5" />
+        {copied ? (
+          <Check className="h-3.5 w-3.5 text-emerald-500" />
+        ) : (
+          <Copy className="h-3.5 w-3.5" />
+        )}
       </Button>
-      <pre className="max-w-full overflow-x-auto rounded-xl border bg-muted/40 p-4 pr-12 text-xs leading-6">
+      <pre className="max-w-full overflow-x-auto rounded-2xl border border-border bg-card p-4 pr-12 text-xs leading-6 font-mono shadow-2xs">
         <code>{children}</code>
       </pre>
     </div>
@@ -68,17 +75,17 @@ export default function ApiDocsPage() {
   ];
   return (
     <ApiPageShell active="docs">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[180px_minmax(0,1fr)]">
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[200px_minmax(0,1fr)]">
         <aside>
           <nav
             aria-label={t("文档目录")}
-            className="flex flex-wrap gap-2 lg:sticky lg:top-6 lg:flex-col"
+            className="flex flex-wrap gap-1.5 lg:sticky lg:top-20 lg:flex-col rounded-2xl border border-border bg-card p-2 shadow-2xs"
           >
             {sections.map(([id, label]) => (
               <a
                 key={id}
                 href={`#${id}`}
-                className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               >
                 {label}
               </a>
@@ -86,28 +93,30 @@ export default function ApiDocsPage() {
           </nav>
         </aside>
         <main className="min-w-0 space-y-10 pb-12 text-sm leading-7">
-          <div>
-            <p className="mb-2 text-xs font-medium text-primary">
+          <div className="rounded-2xl border border-border bg-card p-6 shadow-2xs">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">
               OtterHub · API v1
             </p>
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
               {t("API 调用说明")}
             </h1>
-            <p className="mt-3 text-muted-foreground">
+            <p className="mt-2.5 text-muted-foreground">
               {t(
                 "通过独立密钥管理文件，支持最大 1000 MiB 分段上传和断点续传。"
               )}
             </p>
           </div>
-          <section id="start" className="scroll-mt-6 space-y-4">
-            <h2 className="text-xl font-semibold">{t("认证与开始")}</h2>
+          <section id="start" className="scroll-mt-20 space-y-4">
+            <h2 className="text-xl font-bold tracking-tight">
+              {t("认证与开始")}
+            </h2>
             <p>
               {t(
                 "先在密钥管理页生成密钥并选择读取、写入或删除权限。每个请求携带 Authorization: Bearer <TOKEN>，无需管理员 Cookie。"
               )}
             </p>
             <Link
-              className="inline-block text-primary underline"
+              className="inline-block font-medium text-primary hover:underline"
               href="/api-keys/"
             >
               {t("前往密钥管理")}
@@ -118,18 +127,18 @@ export default function ApiDocsPage() {
                 "示例中的 BASE 是后端域名，TOKEN 替换为密钥；curl 示例使用 Bash。密钥获取、刷新状态、重置和撤销均在密钥管理页完成。"
               )}
             </p>
-            <div className="overflow-x-auto rounded-xl border">
+            <div className="overflow-x-auto rounded-2xl border border-border bg-card shadow-2xs">
               <table className="w-full text-left text-xs">
-                <caption className="border-b bg-muted/30 px-4 py-3 text-left font-medium">
+                <caption className="border-b border-border bg-muted/40 px-4 py-3 text-left font-medium">
                   {t("所有路径均以 /api/v1 开头")}
                 </caption>
-                <thead className="border-b text-muted-foreground">
+                <thead className="border-b border-border text-muted-foreground">
                   <tr>
                     {[t("方法"), t("路径"), t("所需权限"), t("说明")].map(
                       (label) => (
                         <th
                           key={label}
-                          className="whitespace-nowrap px-4 py-2 font-medium"
+                          className="whitespace-nowrap px-4 py-2.5 font-medium"
                         >
                           {label}
                         </th>
@@ -138,28 +147,42 @@ export default function ApiDocsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {endpoints.map(([method, path, scope, desc]) => (
-                    <tr
-                      key={`${method}${path}`}
-                      className="border-b last:border-0"
-                    >
-                      <td className="px-4 py-3 font-mono font-medium">
-                        {method}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 font-mono">
-                        {path}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 font-mono">
-                        {scope}
-                      </td>
-                      <td className="min-w-40 px-4 py-3">{desc}</td>
-                    </tr>
-                  ))}
+                  {endpoints.map(([method, path, scope, desc]) => {
+                    const methodColor =
+                      method === "GET"
+                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                        : method === "POST"
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          : method === "PATCH"
+                            ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            : "bg-rose-500/10 text-rose-600 dark:text-rose-400";
+                    return (
+                      <tr
+                        key={`${method}${path}`}
+                        className="border-b border-border/60 last:border-0"
+                      >
+                        <td className="px-4 py-3 font-mono font-semibold">
+                          <span
+                            className={`inline-block rounded-md px-2 py-0.5 text-[11px] ${methodColor}`}
+                          >
+                            {method}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-mono">
+                          {path}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-muted-foreground">
+                          {scope}
+                        </td>
+                        <td className="min-w-40 px-4 py-3">{desc}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </section>
-          <section id="files" className="scroll-mt-6 space-y-4">
+          <section id="files" className="scroll-mt-20 space-y-4">
             <h2 className="text-xl font-semibold">{t("文件增删改查")}</h2>
             <h3 className="font-semibold">{t("上传与查询")}</h3>
             <p>

@@ -1,12 +1,12 @@
 "use client";
-import { t, useLocale } from "@/lib/i18n";
 
+import { t, useLocale } from "@/lib/i18n";
 import { Suspense, useState } from "react";
 import { login } from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Lock, Loader2 } from "lucide-react";
+import { Lock, Loader2, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import {
@@ -20,6 +20,8 @@ import { Footer } from "@/components/footer";
 import { APP_NAME, APP_TAGLINE } from "@/lib/ui-text";
 import { getSafeRedirectPath } from "@/lib/utils/common";
 import { LanguageSelect } from "@/components/LanguageSelect";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { OtterLogo } from "@/components/OtterLogo";
 
 type LoginFormValues = {
   password: string;
@@ -28,6 +30,7 @@ type LoginFormValues = {
 function LoginContent() {
   useLocale();
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -61,16 +64,17 @@ function LoginContent() {
   const submitLogin = form.handleSubmit(onSubmit);
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center w-full max-w-[360px] z-10 animate-in fade-in zoom-in-95 duration-700">
-      <div className="w-full p-8 rounded-3xl bg-card/60 backdrop-blur-2xl border border-glass-border shadow-2xl shadow-black/10 flex flex-col items-center">
-        <div className="flex flex-col items-center mb-8">
-          <div className="relative w-20 h-20 rounded-3xl bg-linear-to-tr from-primary via-emerald-400 to-teal-300 flex items-center justify-center text-4xl shadow-xl shadow-primary/30 mb-5 select-none transition-transform hover:scale-105 duration-300">
-            <span>🦦</span>
-          </div>
-          <h1 className="text-3xl font-extrabold text-foreground tracking-tight">
+    <div className="flex-1 flex flex-col items-center justify-center w-full max-w-[400px] z-10 animate-in fade-in zoom-in-95 duration-500">
+      <div className="w-full p-7 sm:p-8 rounded-3xl bg-card border border-border shadow-2xl shadow-black/10 flex flex-col items-center">
+        <div className="flex flex-col items-center text-center mb-7">
+          <OtterLogo
+            size="lg"
+            className="mb-4 shadow-lg shadow-primary/25 transition-transform hover:scale-105 duration-300"
+          />
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
             {APP_NAME}
           </h1>
-          <p className="text-foreground/50 text-xs font-semibold mt-1.5 tracking-widest uppercase">
+          <p className="text-muted-foreground text-xs font-medium mt-1.5 tracking-wide">
             {APP_TAGLINE}
           </p>
         </div>
@@ -85,12 +89,13 @@ function LoginContent() {
                 <FormItem className="space-y-0">
                   <FormControl>
                     <div className="relative group">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-foreground/40 group-focus-within:text-primary transition-colors" />
+                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                       <Input
-                        type="password"
+                        type={showPassword ? "text" : "password"}
                         placeholder={t("请输入访问密码")}
-                        className="h-11 pl-10.5 bg-secondary/40 border-glass-border backdrop-blur-md text-foreground placeholder:text-foreground/40 focus-visible:ring-2 focus-visible:ring-primary/30 transition-all rounded-xl text-sm"
+                        className="h-11 pl-10 pr-10 bg-muted/40 border-border text-foreground placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary/30 transition-all rounded-xl text-sm"
                         disabled={loading}
+                        autoFocus
                         onKeyDown={(event) => {
                           if (
                             event.key !== "Enter" ||
@@ -104,6 +109,21 @@ function LoginContent() {
                         }}
                         {...field}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={
+                          showPassword ? t("隐藏密钥") : t("显示密钥")
+                        }
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        tabIndex={-1}
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
                     </div>
                   </FormControl>
                   <FormMessage className="text-center mt-2 text-xs" />
@@ -112,20 +132,20 @@ function LoginContent() {
             />
             <Button
               type="submit"
-              className="w-full h-11 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-all font-semibold text-sm shadow-lg shadow-primary/25 active:scale-[0.99]"
+              className="w-full h-11 rounded-xl font-semibold text-sm shadow-md shadow-primary/20 active:scale-[0.99] gap-2"
               disabled={loading}
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                t("进入系统")
+                <>
+                  <span>{t("进入系统")}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </>
               )}
             </Button>
           </form>
         </Form>
-      </div>
-      <div className="mt-4">
-        <LanguageSelect />
       </div>
     </div>
   );
@@ -134,10 +154,18 @@ function LoginContent() {
 export default function LoginPage() {
   useLocale();
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-between p-6 bg-linear-to-br from-gradient-from via-gradient-via to-gradient-to overflow-hidden">
-      {/* Background decoration */}
-      <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/20 rounded-full blur-[120px] animate-pulse" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-accent/20 rounded-full blur-[120px] animate-pulse delay-700" />
+    <div className="relative min-h-screen flex flex-col items-center justify-between p-4 sm:p-6 bg-background text-foreground overflow-hidden">
+      {/* Riverstone architectural backdrop */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <div className="absolute inset-0 vault-grid-pattern opacity-[0.38] dark:opacity-[0.22]" />
+        <div className="absolute inset-x-0 top-0 h-80 bg-linear-to-b from-primary/[0.08] via-transparent to-transparent" />
+      </div>
+
+      {/* Top utility bar */}
+      <div className="relative z-10 w-full max-w-5xl flex items-center justify-end gap-2">
+        <LanguageSelect compact className="w-36 bg-card/80" />
+        <ThemeToggle />
+      </div>
 
       <Suspense
         fallback={
@@ -149,7 +177,7 @@ export default function LoginPage() {
         <LoginContent />
       </Suspense>
 
-      <div className="relative z-10 opacity-60 hover:opacity-100 transition-opacity">
+      <div className="relative z-10 w-full">
         <Footer />
       </div>
     </div>

@@ -11,9 +11,10 @@ export interface KVNamespace {
 }
 
 export interface R2Bucket {
-  get(key: string): Promise<any>;
+  get(key: string, options?: any): Promise<any>;
+  head(key: string): Promise<any>;
   put(key: string, value: any, options?: any): Promise<any>;
-  delete(key: string): Promise<void>;
+  delete(key: string | string[]): Promise<void>;
 }
 
 /** Cloudflare Workers AI binding（在 Pages Functions Bindings 面板中配置，变量名为 AI） */
