@@ -123,11 +123,6 @@ export const english: Record<string, string> = {
   "请在可信服务端保存令牌并使用 HTTPS。读取权限可访问私有文件；轮换或停用受 KV 同步延迟影响。":
     "Store tokens on a trusted server and use HTTPS. Read permission includes private files. Rotation and revocation are subject to KV propagation delay.",
   语言: "Language",
-  "旧文件没有保存 Telegram 消息 ID，无法自动删除聊天消息，请在 Telegram 中手动清理。":
-    "This older file has no saved Telegram message ID. Its chat message must be removed manually in Telegram.",
-  "Telegram 不允许删除此消息，请检查消息是否超过 48 小时，以及机器人是否拥有删除权限。":
-    "Telegram cannot delete this message. Check whether it is over 48 hours old and whether the bot has permission to delete it.",
-  "Telegram 消息删除失败：{0}": "Could not delete Telegram message: {0}",
   链接无效: "Invalid link",
   无法读取文件信息: "Could not load file information",
   链接不可用: "Link unavailable",

@@ -44,11 +44,12 @@ class MemoryKV {
 
 describe("Scoped File Management API", function () {
   let app, env, kv, objects, deletedCaches, signChunkReceipt;
+  const backgroundTasks = [];
   const originalCaches = global.caches;
   const admin = { Authorization: "Bearer admin-token" };
   const context = {
     waitUntil(promise) {
-      promise.catch(() => {});
+      backgroundTasks.push(promise.catch(() => {}));
     },
     passThroughOnException() {},
   };
@@ -1106,7 +1107,28 @@ describe("Scoped File Management API", function () {
       });
       assert.equal(deleted.status, 200);
       assert.equal((await kv.getWithMetadata(item.key)).metadata, null);
+      const expiredKey = "doc:expired.txt";
+      await seed(expiredKey, {
+        telegramMessages: [{ chatId: "test-chat", messageId: 100 }],
+      });
+      env.TG_BOT_TOKEN = "expired";
+      const expired = await send(
+        `/api/v1/files/${encodeURIComponent(expiredKey)}?permanent=true`,
+        { method: "DELETE", headers: authorization(token) }
+      );
+      assert.equal(expired.status, 200);
+      assert.equal((await expired.json()).data.deleted, true);
+      assert.equal((await kv.getWithMetadata(expiredKey)).metadata, null);
+      await Promise.all(backgroundTasks.splice(0));
+      env.TG_BOT_TOKEN = "ok";
       const stats = await (await fetch(`${simulation}/__stats`)).json();
+      assert.ok(
+        stats.calls.some(
+          (call) =>
+            call.path === "/botexpired/sendMessage" &&
+            call.body.reply_parameters?.message_id === 100
+        )
+      );
       for (const suffix of ["/sendDocument", "/getFile", "/deleteMessage"]) {
         assert.ok(
           stats.calls.some((call) => call.path.endsWith(suffix)),

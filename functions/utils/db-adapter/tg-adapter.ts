@@ -29,6 +29,7 @@ import {
   buildTgFileUrl,
   getTgFilePath,
   processGifFile,
+  sendTelegramDeletionNotice,
 } from "./tg-tools";
 
 import { MAX_CHUNK_SIZE } from "@shared/types";
@@ -513,7 +514,10 @@ export class TGAdapter extends BaseAdapter {
     });
   }
 
-  async delete(key: string): Promise<{ isDeleted: boolean }> {
+  async delete(
+    key: string,
+    waitUntil?: (promise: Promise<unknown>) => void
+  ): Promise<{ isDeleted: boolean }> {
     const kv = this.env[this.kvName];
     const item = await this.getFileMetadataWithValue(key);
     if (!item) return { isDeleted: false };
@@ -527,23 +531,86 @@ export class TGAdapter extends BaseAdapter {
         chunk.telegramMessage ? [chunk.telegramMessage] : []
       ),
     ];
-    if (
-      (!item.metadata.chunkInfo && messages.length === 0) ||
-      chunks.some((chunk) => !chunk.telegramMessage)
-    ) {
-      throw new Error(
-        "Telegram message reference is missing; remove the original message manually"
-      );
-    }
-    const unique = new Map(
+    const missingReferences = item.metadata.chunkInfo
+      ? chunks.some((chunk) => !chunk.telegramMessage)
+      : messages.length === 0;
+    const pendingMessages = new Map(
       messages.map((message) => [
         `${message.chatId}:${message.messageId}`,
         message,
       ])
     );
-    // Keep the record until every upstream deletion succeeds. Missing messages
-    // count as deleted so a partially completed operation can be retried.
-    for (const message of unique.values()) {
+    // Give Telegram cleanup one time limit for the whole file, including chunks.
+    const signal = AbortSignal.timeout(15_000);
+    for (const [ref, message] of pendingMessages) {
+      if (signal.aborted) break;
+      if (await this.tryDeleteMessage(message, signal)) {
+        pendingMessages.delete(ref);
+      }
+    }
+
+    await Promise.all(
+      chunks.map((chunk) => kv.delete(chunkReceiptKey(originalKey, chunk.idx)))
+    );
+    await kv.delete(key);
+    if (pendingMessages.size > 0 || missingReferences) {
+      console.warn("Telegram cleanup incomplete for deleted file", {
+        key,
+        remainingMessages: pendingMessages.size,
+        missingReferences,
+      });
+      const destinations: { chatId: string | number; messageId?: number }[] = [
+        ...pendingMessages.values(),
+      ];
+      if (missingReferences && this.env.TG_CHAT_ID) {
+        destinations.push({ chatId: this.env.TG_CHAT_ID });
+      }
+      if (destinations.length > 0) {
+        const reminder = this.sendDeletionNotices(
+          key,
+          item.metadata.fileName,
+          destinations
+        );
+        if (waitUntil) waitUntil(reminder);
+        else await reminder;
+      }
+    }
+    return { isDeleted: true };
+  }
+
+  private async sendDeletionNotices(
+    key: string,
+    fileName: string,
+    destinations: { chatId: string | number; messageId?: number }[]
+  ): Promise<void> {
+    const signal = AbortSignal.timeout(10_000);
+    let sent = 0;
+    for (const destination of destinations) {
+      if (signal.aborted) break;
+      if (
+        await sendTelegramDeletionNotice(this.env.TG_BOT_TOKEN, {
+          ...destination,
+          fileName,
+          apiBaseUrl: this.env.TG_API_BASE_URL,
+          signal,
+        })
+      ) {
+        sent++;
+      }
+    }
+    if (sent < destinations.length) {
+      console.warn("Telegram deletion reminder could not be sent", {
+        key,
+        unsentNotices: destinations.length - sent,
+      });
+    }
+  }
+
+  private async tryDeleteMessage(
+    message: TelegramMessageRef,
+    signal: AbortSignal
+  ): Promise<boolean> {
+    try {
       const response = await fetch(
         buildTgApiUrl(
           this.env.TG_BOT_TOKEN,
@@ -557,24 +624,21 @@ export class TGAdapter extends BaseAdapter {
             chat_id: message.chatId,
             message_id: message.messageId,
           }),
-          signal: AbortSignal.timeout(15_000),
+          signal,
         }
       );
-      const result: any = await response.json().catch(() => ({}));
-      const alreadyDeleted =
-        response.status === 400 &&
-        result.description === "Bad Request: message to delete not found";
-      if ((!response.ok || !result.ok) && !alreadyDeleted) {
-        throw new Error(
-          `Telegram message deletion failed: ${result.description || response.status}`
-        );
-      }
+      const result = (await response.json()) as {
+        ok?: boolean;
+        description?: string;
+      } | null;
+      return (
+        (response.ok && result?.ok === true) ||
+        (response.status === 400 &&
+          result?.description === "Bad Request: message to delete not found")
+      );
+    } catch {
+      return false;
     }
-    await Promise.all(
-      chunks.map((chunk) => kv.delete(chunkReceiptKey(originalKey, chunk.idx)))
-    );
-    await kv.delete(key);
-    return { isDeleted: true };
   }
 
   private async sendToTelegram(

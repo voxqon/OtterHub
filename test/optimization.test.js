@@ -72,6 +72,8 @@ describe("Optimization regressions", function () {
   let listHandler;
   let uploadHandler;
   let requestCounts;
+  const backgroundTasks = [];
+  const deletionNotices = [];
   const originalWindow = global.window;
   const originalStorage = global.localStorage;
   const originalCaches = global.caches;
@@ -79,10 +81,11 @@ describe("Optimization regressions", function () {
   const auth = { Authorization: "Bearer test-token" };
   const context = {
     waitUntil(promise) {
-      promise.catch(() => undefined);
+      backgroundTasks.push(promise.catch(() => undefined));
     },
     passThroughOnException() {},
   };
+  const finishBackgroundTasks = () => Promise.all(backgroundTasks.splice(0));
   const makeMetadata = (size, total = 1) => ({
     fileName: "test.bin",
     fileSize: size,
@@ -117,6 +120,14 @@ describe("Optimization regressions", function () {
       if (req.url.startsWith("/file/list")) return listHandler(req, res);
       if (req.url.startsWith("/upload/") && uploadHandler)
         return uploadHandler(req, res);
+      if (req.url === "/botdisconnect/deleteMessage")
+        return req.socket.destroy();
+      if (req.url === "/bottimeout/deleteMessage") return;
+      if (/^\/bot(?:disconnect|timeout)\/sendMessage$/.test(req.url)) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        deletionNotices.push(JSON.parse(Buffer.concat(chunks).toString()));
+      }
       await new Promise((resolve) => setTimeout(resolve, 15));
       const transient =
         req.url === "/transient" && requestCounts[req.url] === 1;
@@ -1046,6 +1057,73 @@ describe("Optimization regressions", function () {
     );
   });
 
+  it("sends an unquoted reminder for legacy files and quotes the original after a connection failure", async () => {
+    const env = {
+      ...makeEnv(),
+      TG_BOT_TOKEN: "disconnect",
+      TG_API_BASE_URL: origin,
+    };
+    for (const telegramMessages of [
+      [{ chatId: -100123, messageId: 1 }],
+      undefined,
+    ]) {
+      const key = "trash:doc:telegram-test.txt";
+      await env.oh_file_url.put(key, "", {
+        metadata: {
+          ...makeMetadata(4),
+          fileName: "report <draft>.txt",
+          chunkInfo: undefined,
+          telegramMessages,
+        },
+      });
+      const response = await send(env, `/file/${key}`, { method: "DELETE" });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).success, true);
+      assert.equal((await env.oh_file_url.getWithMetadata(key)).metadata, null);
+    }
+    assert.equal(requestCounts["/botdisconnect/deleteMessage"], 1);
+    await finishBackgroundTasks();
+    const quoted = deletionNotices.find((notice) => notice.chat_id === -100123);
+    assert.deepEqual(quoted.reply_parameters, {
+      message_id: 1,
+      allow_sending_without_reply: true,
+    });
+    const legacy = deletionNotices.find(
+      (notice) => notice.chat_id === "test-chat"
+    );
+    assert.equal(legacy.reply_parameters, undefined);
+    assert.ok(legacy.text.includes("report &lt;draft&gt;.txt"));
+  });
+
+  it("can still send a reply after the Telegram deletion deadline", async () => {
+    const originalTimeout = AbortSignal.timeout;
+    AbortSignal.timeout = (ms) => originalTimeout(ms === 15_000 ? 100 : ms);
+    try {
+      const env = {
+        ...makeEnv(),
+        TG_BOT_TOKEN: "timeout",
+        TG_API_BASE_URL: origin,
+      };
+      const key = "doc:telegram-timeout.txt";
+      await env.oh_file_url.put(key, "", {
+        metadata: {
+          ...makeMetadata(4),
+          chunkInfo: undefined,
+          telegramMessages: [{ chatId: -100456, messageId: 2 }],
+        },
+      });
+      const response = await send(env, `/file/${key}`, { method: "DELETE" });
+      assert.equal(response.status, 200);
+      assert.equal((await env.oh_file_url.getWithMetadata(key)).metadata, null);
+      await finishBackgroundTasks();
+      assert.equal(requestCounts["/bottimeout/deleteMessage"], 1);
+      const notice = deletionNotices.find((item) => item.chat_id === -100456);
+      assert.equal(notice.reply_parameters.message_id, 2);
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+  });
+
   (simulation ? describe : describe.skip)(
     "Telegram HTTP simulation",
     function () {
@@ -1342,7 +1420,7 @@ describe("Optimization regressions", function () {
         );
       });
 
-      it("retains records on Telegram time or permission failures", async () => {
+      it("removes records and sends a reminder even when Telegram rejects deletion", async () => {
         for (const token of ["expired", "nodelete"]) {
           const env = { ...makeEnv(), TG_BOT_TOKEN: token };
           const key = `doc:${token}.txt`;
@@ -1356,63 +1434,75 @@ describe("Optimization regressions", function () {
           const response = await send(env, `/file/${key}`, {
             method: "DELETE",
           });
-          assert.equal(response.status, 500);
-          assert.match(
-            (await response.json()).message,
-            token === "expired"
-              ? /message can't be deleted/
-              : /not enough rights/
-          );
-          assert.ok((await env.oh_file_url.getWithMetadata(key)).metadata);
+          assert.equal(response.status, 200);
+          assert.equal((await response.json()).success, true);
           assert.equal(
-            (await stats()).calls.filter(
-              (call) => call.path === `/bot${token}/deleteMessage`
-            ).length,
-            1
+            (await env.oh_file_url.getWithMetadata(key)).metadata,
+            null
           );
+          await finishBackgroundTasks();
+          const calls = (await stats()).calls;
+          const reminders = calls.filter(
+            (call) => call.path === `/bot${token}/sendMessage`
+          );
+          assert.equal(reminders.length, token === "expired" ? 2 : 1);
+          assert.equal(reminders[0].body.chat_id, -100123);
+          assert.equal(reminders[0].body.reply_parameters.message_id, 1);
+          if (token === "expired") {
+            assert.equal(reminders[1].body.chat_id, -100123);
+            assert.equal(reminders[1].body.reply_parameters, undefined);
+          }
         }
       });
 
-      it("safely retries a partial deletion when earlier messages are already gone", async () => {
+      it("attempts later messages and clears chunk receipts after a partial Telegram failure", async () => {
         const env = { ...makeEnv(), TG_BOT_TOKEN: "partial" };
-        const key = "doc:retry.txt";
-        await env.oh_file_url.put(key, "", {
+        const key = "doc:partial_delete.bin";
+        const chunks = [1, 2, 3].map((messageId, idx) => ({
+          idx,
+          file_id: `part-${idx}`,
+          size: idx === 2 ? 4 : api.MAX_CHUNK_SIZE,
+          telegramMessage: { chatId: -100123, messageId },
+        }));
+        await env.oh_file_url.put(key, JSON.stringify(chunks), {
           metadata: {
-            ...makeMetadata(4),
-            chunkInfo: undefined,
-            telegramMessages: [
-              { chatId: -100123, messageId: 1 },
-              { chatId: -100123, messageId: 1 },
-              { chatId: -100123, messageId: 2 },
-            ],
+            ...makeMetadata(api.MAX_CHUNK_SIZE * 2 + 4, 3),
+            chunkInfo: { total: 3, uploadedIndices: [0, 1, 2] },
+            telegramMessages: [chunks[0].telegramMessage],
           },
         });
+        for (const chunk of chunks) {
+          await env.oh_file_url.put(
+            api.chunkReceiptKey(key, chunk.idx),
+            JSON.stringify(chunk),
+            { metadata: chunk }
+          );
+        }
         const adapter = new api.TGAdapter(env, "oh_file_url");
-        await assert.rejects(adapter.delete(key), /Too Many Requests/);
-        assert.ok((await env.oh_file_url.getWithMetadata(key)).metadata);
         assert.deepEqual(await adapter.delete(key), { isDeleted: true });
-        assert.deepEqual((await stats()).deleted, ["-100123:1", "-100123:2"]);
         assert.equal(
-          (await stats()).calls.filter((call) =>
-            call.path.endsWith("/deleteMessage")
-          ).length,
-          4
+          (await env.oh_file_url.getWithMetadata(key)).metadata,
+          null
         );
-      });
-
-      it("does not claim old files were deleted from chat when message IDs are unavailable", async () => {
-        const env = makeEnv();
-        const key = "doc:legacy.txt";
-        await env.oh_file_url.put(key, "", {
-          metadata: { ...makeMetadata(4), chunkInfo: undefined },
-        });
-        const adapter = new api.TGAdapter(env, "oh_file_url");
-        await assert.rejects(
-          adapter.delete(key),
-          /message reference is missing/
+        for (const chunk of chunks) {
+          assert.equal(
+            await env.oh_file_url.get(api.chunkReceiptKey(key, chunk.idx)),
+            null
+          );
+        }
+        const state = await stats();
+        assert.deepEqual(state.deleted, ["-100123:1", "-100123:3"]);
+        assert.equal(
+          state.calls.filter((call) => call.path.endsWith("/deleteMessage"))
+            .length,
+          3
         );
-        assert.ok((await env.oh_file_url.getWithMetadata(key)).metadata);
-        assert.equal((await stats()).calls.length, 0);
+        assert.deepEqual(
+          state.calls
+            .filter((call) => call.path.endsWith("/sendMessage"))
+            .map((call) => call.body.reply_parameters.message_id),
+          [2]
+        );
       });
 
       it("tracks imported messages and notices, including repeats while the file is in trash", async () => {

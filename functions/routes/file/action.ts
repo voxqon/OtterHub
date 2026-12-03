@@ -39,7 +39,9 @@ actionRoutes.delete("/:key", authMiddleware, async (c) => {
   try {
     const db = DBAdapterFactory.getAdapter(env);
 
-    const { isDeleted } = await db.delete(key);
+    const { isDeleted } = await db.delete(key, (promise) =>
+      c.executionCtx.waitUntil(promise)
+    );
     if (!isDeleted) {
       return c.json({ success: false, message: "Failed to delete file" }, 404);
     }

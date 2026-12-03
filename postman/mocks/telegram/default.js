@@ -49,6 +49,16 @@ http
       state.calls[state.calls.length - 1].body = payload;
       await pm.state.set("telegram:state", state);
       if (notice) {
+        if (
+          notice[1] === "expired" &&
+          payload.reply_parameters?.message_id === 1
+        ) {
+          return json(400, {
+            ok: false,
+            error_code: 400,
+            description: "Bad Request: message to be replied not found",
+          });
+        }
         state.uploads++;
         await pm.state.set("telegram:state", state);
         return json(200, {

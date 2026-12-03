@@ -192,7 +192,7 @@ curl "$BASE/api/v1/files/$KEY" -X DELETE -H "Authorization: Bearer $TOKEN"
 curl "$BASE/api/v1/files/$KEY?permanent=true" -X DELETE -H "Authorization: Bearer $TOKEN"
 ```
 
-成功返回 HTTP 200 和 `{"success":true,"data":{"key":"...","deleted":true,"permanent":false}}`。重复删除已不存在的 key 返回 404。Telegram 永久删除沿用已有权限和消息时限要求，失败时返回 500 并保留索引供重试；旧文件缺少消息 ID 时应在网页查看详细提示并手动处理。
+成功返回 HTTP 200 和 `{"success":true,"data":{"key":"...","deleted":true,"permanent":false}}`。重复删除已不存在的 key 返回 404。永久删除 Telegram 文件时，OtterHub 会尝试删除原消息。Telegram 拒绝、超时或缺少消息 ID 时，OtterHub 仍会删除文件记录并返回成功，同时尝试在 Telegram 中回复原消息，提醒人工删除。缺少消息 ID 时，提醒会发到 `TG_CHAT_ID` 指定的聊天，并包含文件名。
 
 ## 令牌管理（管理员）
 

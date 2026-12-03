@@ -45,7 +45,10 @@ export abstract class BaseAdapter implements DBAdapter {
     req?: Request,
     item?: FileRecord
   ): Promise<Response>;
-  abstract delete(key: string): Promise<{ isDeleted: boolean }>;
+  abstract delete(
+    key: string,
+    waitUntil?: (promise: Promise<unknown>) => void
+  ): Promise<{ isDeleted: boolean }>;
 
   async moveToTrash(key: string): Promise<void> {
     if (key.startsWith(trashPrefix))

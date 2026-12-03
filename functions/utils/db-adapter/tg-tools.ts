@@ -513,6 +513,65 @@ export async function sendTelegramUploadNotice(
   }
 }
 
+export async function sendTelegramDeletionNotice(
+  botToken: string,
+  payload: {
+    chatId: string | number;
+    messageId?: number;
+    fileName: string;
+    apiBaseUrl?: string;
+    signal: AbortSignal;
+  }
+): Promise<boolean> {
+  const { chatId, messageId, fileName, apiBaseUrl, signal } = payload;
+  const name = escapeTelegramHtml(
+    truncateFileName((fileName || "未命名文件").replace(/[\r\n]+/g, " "), 512)
+  );
+  const target = messageId
+    ? `原消息 ID：${messageId}`
+    : "请按文件名在聊天记录中查找原消息。";
+  const message = {
+    chat_id: chatId,
+    text: [
+      "[OtterHub] 请手动删除 Telegram 原消息（如仍存在）。",
+      `文件：${name}`,
+      target,
+      "OtterHub 中的文件记录已删除。",
+    ].join("\n"),
+  };
+
+  try {
+    const result = await postTelegramMessage(
+      botToken,
+      {
+        ...message,
+        ...(messageId
+          ? {
+              reply_parameters: {
+                message_id: messageId,
+                allow_sending_without_reply: true,
+              },
+            }
+          : {}),
+      },
+      apiBaseUrl,
+      signal
+    );
+    if (
+      !result.ok &&
+      messageId &&
+      result.data?.error_code === 400 &&
+      /repl(?:y|ied)|message thread/i.test(result.data.description ?? "")
+    ) {
+      return (await postTelegramMessage(botToken, message, apiBaseUrl, signal))
+        .ok;
+    }
+    return result.ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 按 MIME 类型推断 Telegram 入站文件扩展名。
  */
@@ -590,7 +649,8 @@ function buildTelegramUploadNoticeText(payload: {
 async function postTelegramMessage(
   botToken: string,
   payload: Record<string, unknown>,
-  apiBaseUrl?: string
+  apiBaseUrl?: string,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; data: any }> {
   const response = await fetch(
     buildTgApiUrl(botToken, "sendMessage", apiBaseUrl),
@@ -602,10 +662,11 @@ async function postTelegramMessage(
         disable_web_page_preview: true,
         ...payload,
       }),
+      signal,
     }
   );
   const data = await response.json().catch(() => ({}));
-  return { ok: response.ok && data?.ok, data };
+  return { ok: response.ok && data?.ok === true, data };
 }
 
 /**

@@ -248,7 +248,9 @@ fileApiRoutes.delete(
     if (!(await db.getFileMetadataWithValue(key)))
       return fail(c, "File not found", 404);
     if (permanent === "true") {
-      const result = await db.delete(key);
+      const result = await db.delete(key, (promise) =>
+        c.executionCtx.waitUntil(promise)
+      );
       if (!result.isDeleted)
         return fail(c, "Failed to permanently delete file", 500);
     } else {
