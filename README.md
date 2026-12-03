@@ -141,7 +141,7 @@ npm run build        # 类型检查及静态导出
 npm run ci-test      # 启动本地 Wrangler，运行全部 Mocha 测试后停止服务
 ```
 
-提交前的 Husky 钩子会对暂存文件运行 Prettier，并执行 `npm run typecheck`。GitHub Actions 会运行 lint、类型检查、构建和 `ci-test`；仓库没有 push 前钩子。
+提交前的 Husky 钩子会对暂存文件运行 Prettier，并执行 `npm run typecheck`。推送代码或向 `master` 提交 Pull Request 后，GitHub Actions 会运行 lint、类型检查、构建和 `ci-test`。推送到 `master` 且检查全部通过后，工作流会发布到 Cloudflare Pages。
 
 `ci-test` 使用 8788 端口和本地 `data` 目录，运行前请停止占用该端口的开发后端；应在测试用数据目录中运行。已有测试服务时，可用 `TEST_API_URL` 指定地址，直接运行 `npx mocha test/test.js --timeout 15000`。
 
@@ -153,10 +153,17 @@ npm run ci-test      # 启动本地 Wrangler，运行全部 Mocha 测试后停�
 
 ### 1. 创建 Pages 项目
 
-Fork 本项目，然后在 Cloudflare Dashboard 创建 Pages 项目：
+Fork 本项目，然后在 Cloudflare Dashboard 创建 Pages 项目，将生产分支设为 `master`。如果 Pages 项目已连接 GitHub，在 Pages 的构建设置中关闭生产和预览分支的自动部署，由 GitHub Actions 统一发布。
 
-- **构建命令**: `npm install && npm run build`
-- **构建输出目录**: `frontend/out`
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Repository secrets** 添加：
+
+| Secret | 值 |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API 令牌，授予目标账号的 Cloudflare Pages 编辑权限 |
+| `CLOUDFLARE_ACCOUNT_ID` | Pages 项目所在的 Cloudflare 账号 ID |
+| `CLOUDFLARE_PAGES_PROJECT` | Pages 项目名称 |
+
+工作流会构建 `frontend/out`，再用 Wrangler 发布该目录和 `functions/`。也可以在 GitHub Actions 中选中 `master` 手动运行整套检查及部署。
 
 ### 2. 配置环境变量
 
@@ -231,7 +238,7 @@ curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
 
 ### 5. 重新部署
 
-回到部署页面重试部署，让环境变量和 KV 绑定生效。
+在 GitHub Actions 中选中 `master` 并重新运行工作流，让环境变量和 KV 绑定生效。
 
 ---
 
