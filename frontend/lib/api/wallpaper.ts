@@ -34,15 +34,15 @@ export async function getWallpapers(
  */
 export async function uploadByUrl(
   url: string,
-  fileName: string,
+  fileName?: string,
   isNsfw: boolean = false,
-  tags: FileTag[] = [],
-): Promise<any> {
-  return unwrap<any>(
+  tags: FileTag[] = []
+): Promise<{ key: string; fileSize: number }> {
+  return unwrap<{ key: string; fileSize: number }>(
     client.upload["by-url"].$post({
       json: {
         url,
-        fileName,
+        ...(fileName ? { fileName } : {}),
         isNsfw,
         tags,
       },

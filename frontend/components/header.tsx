@@ -11,8 +11,6 @@ import {
   Trash2,
   Settings,
   LogOut,
-  BookOpen,
-  KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { FileType } from "@shared/types";
@@ -23,9 +21,16 @@ import {
   useFileDataStore,
   useFileQueryStore,
 } from "@/stores/file";
+import { useUploadStatusStore } from "@/stores/ui-store";
 import { logout } from "@/lib/api";
 import { APP_NAME } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
+import {
+  ALL_WORKSPACE_PAGES,
+  API_PAGES,
+  LIBRARY_PAGES,
+  type WorkspacePageId,
+} from "@/lib/workspace-pages";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { ImageLoadModeToggle } from "./ImageLoadModeToggle";
@@ -33,7 +38,6 @@ import { SafeModeToggle } from "./SafeModeToggle";
 import { ThemeToggle } from "./ThemeToggle";
 import { LanguageSelect } from "./LanguageSelect";
 import { OtterLogo } from "./OtterLogo";
-import { WORKSPACE_PAGES } from "./WorkspaceSidebar";
 import {
   Sheet,
   SheetTrigger,
@@ -43,7 +47,7 @@ import {
 } from "./ui/sheet";
 
 interface HeaderProps {
-  page: (typeof WORKSPACE_PAGES)[number]["id"];
+  page: WorkspacePageId;
   onOpenTrash?: () => void;
   onOpenSettings?: () => void;
 }
@@ -56,12 +60,13 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
   const fetchBucket = useFileDataStore((s) => s.fetchBucket);
   const buckets = useFileBuckets();
   const bucket = useActiveBucket();
+  const activeUploadCount = useUploadStatusStore((s) => s.activeCount);
 
   const [showMobileSearch, setShowMobileSearch] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const activePage = WORKSPACE_PAGES.find((item) => item.id === page)!;
+  const activePage = ALL_WORKSPACE_PAGES.find((item) => item.id === page)!;
   const isFilesPage = page === "files";
   const trashCount = buckets[FileType.Trash]?.items.length ?? 0;
 
@@ -180,25 +185,38 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
                       <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("文件库")}
                       </p>
-                      {WORKSPACE_PAGES.map(
-                        ({ id, href, label, icon: Icon }) => (
-                          <Link
-                            key={id}
-                            href={href}
-                            onClick={() => setMobileMenuOpen(false)}
-                            aria-current={id === page ? "page" : undefined}
-                            className={cn(
-                              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-                              id === page
-                                ? "bg-primary text-primary-foreground"
-                                : "text-foreground/80 hover:bg-muted"
-                            )}
-                          >
+                      {LIBRARY_PAGES.map(({ id, href, label, icon: Icon }) => (
+                        <Link
+                          key={id}
+                          href={href}
+                          onClick={() => setMobileMenuOpen(false)}
+                          aria-current={id === page ? "page" : undefined}
+                          className={cn(
+                            "flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 active:scale-[0.98]",
+                            id === page
+                              ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+                              : "text-foreground/80 hover:bg-muted"
+                          )}
+                        >
+                          <span className="flex items-center gap-3">
                             <Icon className="h-4 w-4" />
                             {t(label)}
-                          </Link>
-                        )
-                      )}
+                          </span>
+                          {id === "upload" && activeUploadCount > 0 && (
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-mono tabular-nums",
+                                id === page
+                                  ? "bg-primary-foreground/20 text-primary-foreground"
+                                  : "bg-primary/15 text-primary"
+                              )}
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                              {activeUploadCount}
+                            </span>
+                          )}
+                        </Link>
+                      ))}
                     </div>
 
                     <div className="space-y-1">
@@ -211,7 +229,7 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
                           setMobileMenuOpen(false);
                           onOpenTrash?.();
                         }}
-                        className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/80 hover:bg-muted"
+                        className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/80 hover:bg-muted transition-colors"
                       >
                         <span className="flex items-center gap-3">
                           <Trash2 className="h-4 w-4" />
@@ -229,27 +247,34 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
                           setMobileMenuOpen(false);
                           onOpenSettings?.();
                         }}
-                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/80 hover:bg-muted"
+                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/80 hover:bg-muted transition-colors"
                       >
                         <Settings className="h-4 w-4" />
                         {t("系统设置")}
                       </button>
-                      <Link
-                        href="/api-keys/"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/80 hover:bg-muted"
-                      >
-                        <KeyRound className="h-4 w-4" />
-                        {t("API 密钥管理")}
-                      </Link>
-                      <Link
-                        href="/api-docs/"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/80 hover:bg-muted"
-                      >
-                        <BookOpen className="h-4 w-4" />
-                        {t("API 调用说明")}
-                      </Link>
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {t("开放接口")}
+                      </p>
+                      {API_PAGES.map(({ id, href, label, icon: Icon }) => (
+                        <Link
+                          key={id}
+                          href={href}
+                          onClick={() => setMobileMenuOpen(false)}
+                          aria-current={id === page ? "page" : undefined}
+                          className={cn(
+                            "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 active:scale-[0.98]",
+                            id === page
+                              ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+                              : "text-foreground/80 hover:bg-muted"
+                          )}
+                        >
+                          <Icon className="h-4 w-4" />
+                          {t(label)}
+                        </Link>
+                      ))}
                     </div>
 
                     <div className="rounded-xl border border-border bg-card p-3 space-y-3">
@@ -325,18 +350,19 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
       {/* Desktop / Tablet Command Header (md+) */}
       <div className="hidden md:flex h-16 items-center justify-between gap-4 px-6 lg:px-8">
         <div className="flex items-center gap-3 min-w-0">
-          {
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
-                <activePage.icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-base font-bold tracking-tight text-foreground truncate">
-                  {t(activePage.label)}
-                </h1>
-              </div>
+          <div
+            key={page}
+            className="flex items-center gap-2.5 min-w-0 animate-in fade-in slide-in-from-left-2 duration-200"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
+              <activePage.icon className="h-4 w-4" />
             </div>
-          }
+            <div className="min-w-0">
+              <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+                {t(activePage.label)}
+              </h1>
+            </div>
+          </div>
           {isFilesPage && bucket.loading && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
               <RefreshCw className="h-3 w-3 animate-spin" />

@@ -670,4 +670,33 @@ export const english: Record<string, string> = {
   "读取文件或存储失败。": "Reading or storing the file failed.",
   "错误响应为 success: false，并包含 message。接口没有幂等去重；超时或失败后重试可能产生重复文件。":
     "Errors return success: false and a message. Uploads are not idempotent; retrying a timed-out or failed request may create duplicate files.",
+  "请输入有效的 HTTP/HTTPS 链接": "Enter a valid HTTP or HTTPS URL",
+  远程文件导入成功: "Remote file imported",
+  "支持图片、音频、视频及文档，单文件最大 {0}，大文件自动分片与断点续传":
+    "Supports images, audio, videos, and documents up to {0}, with automatic chunked resuming for large files",
+  选择文件夹: "Choose folder",
+  "URL 导入": "Import URL",
+  "支持 Ctrl+V 直接粘贴文件": "Paste files directly with Ctrl+V",
+  "通过 URL 远程导入": "Import from URL",
+  "自定义文件名（可选）": "Custom filename (optional)",
+  开始导入: "Import",
+  本次上传标签: "Upload tags",
+  恢复默认: "Reset to default",
+  "NSFW 自动检测已开启": "NSFW detection on",
+  "NSFW 自动检测已关闭": "NSFW detection off",
+  上传队列: "Upload queue",
+  "进行中 {0}": "{0} active",
+  "已完成 {0}": "{0} done",
+  全部重试: "Retry all",
+  清空已完成: "Clear completed",
+  前往文件列表: "View files",
+  自动分片与续传: "Chunked & resumable",
+  "大文件自动分片并发传输，中断后重新选择同一文件即可无缝续传。":
+    "Large files upload in concurrent chunks and resume seamlessly when re-selected.",
+  文件夹与剪贴板: "Folders & clipboard",
+  "支持整文件夹拖入上传，也可在页面内直接 Ctrl+V 粘贴图片与文件。":
+    "Drag entire folders here or paste images and files with Ctrl+V.",
+  "URL 远程拉取": "Remote URL import",
+  "输入远程文件直链即可由服务端流式导入，无需先下载到本地。":
+    "Stream files directly from a remote URL to your cloud storage.",
 };

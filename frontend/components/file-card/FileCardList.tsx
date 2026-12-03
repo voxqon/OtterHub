@@ -70,7 +70,7 @@ export function FileCardList({ file, actions }: FileCardListProps) {
     <>
       <div
         className={cn(
-          "group flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-all duration-150 cursor-pointer bg-card",
+          "group flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-all duration-200 cursor-pointer bg-card hover:-translate-y-[1px] hover:shadow-xs active:scale-[0.998]",
           isSelected
             ? "bg-primary/[0.07] border-primary ring-1 ring-primary/30"
             : "border-border hover:border-primary/40 hover:bg-card"

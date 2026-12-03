@@ -19,6 +19,7 @@ import { Pagination } from "@/components/Pagination";
 import { ViewMode } from "@/lib/types";
 import { TAG_CONFIG, formatDate } from "@/lib/utils";
 import { FileItem } from "@shared/types";
+import Link from "next/link";
 import {
   ChevronDown,
   Loader2,
@@ -30,6 +31,8 @@ import {
   SearchX,
   RotateCcw,
   Heart,
+  Upload,
+  FolderOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MasonryGrid } from "./masonry/MasonryGrid";
@@ -86,7 +89,10 @@ function FileViewRenderer({
   useLocale();
   if (viewMode === ViewMode.Grid) {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
+      <div
+        key="grid"
+        className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4 animate-in fade-in duration-200"
+      >
         {files.map((file) => (
           <FileCard key={file.name} file={file} />
         ))}
@@ -96,7 +102,10 @@ function FileViewRenderer({
 
   if (viewMode === ViewMode.Masonry) {
     return (
-      <div className="w-full min-w-0">
+      <div
+        key="masonry"
+        className="w-full min-w-0 animate-in fade-in duration-200"
+      >
         <MasonryGrid files={files} />
       </div>
     );
@@ -104,7 +113,7 @@ function FileViewRenderer({
 
   // 列表模式
   return (
-    <div className="space-y-2">
+    <div key="list" className="space-y-2 animate-in fade-in duration-200">
       {files.map((file) => (
         <FileCard key={file.name} file={file} listView />
       ))}
@@ -265,12 +274,12 @@ export function FileGallery() {
 
         {/* Active Filter Chips */}
         {hasActiveFilters && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs animate-in fade-in slide-in-from-top-1 duration-200">
             {searchQuery.trim() && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 <span>“{searchQuery.trim()}”</span>
                 <X className="h-3 w-3 text-muted-foreground" />
@@ -280,7 +289,7 @@ export function FileGallery() {
               <button
                 type="button"
                 onClick={() => setFilterLiked(false)}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-rose-600 dark:text-rose-300 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-rose-600 dark:text-rose-300 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 <Heart className="h-3 w-3 fill-current" />
                 <span>{t("收藏")}</span>
@@ -296,7 +305,7 @@ export function FileGallery() {
                   onClick={() =>
                     setFilterTags(filterTags.filter((item) => item !== tag))
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                 >
                   <span>{cfg?.label || tag}</span>
                   <X className="h-3 w-3 text-muted-foreground" />
@@ -307,7 +316,7 @@ export function FileGallery() {
               <button
                 type="button"
                 onClick={() => setFilterDateRange({})}
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-foreground/80 hover:border-primary/40 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 <span>
                   {filterDateRange.start
@@ -357,17 +366,17 @@ export function FileGallery() {
           </Button>
         </div>
       ) : isFilteredEmpty ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/50 py-14 px-6 text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-            <SearchX className="h-6 w-6" />
-          </div>
-          <p className="text-sm font-semibold text-foreground mb-1">
-            {t("没有匹配的文件")}
-          </p>
-          <p className="text-xs text-muted-foreground mb-4">
-            {t("尝试调整搜索关键词或筛选条件")}
-          </p>
-          {hasActiveFilters && (
+        hasActiveFilters ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/50 py-14 px-6 text-center animate-in fade-in duration-200">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+              <SearchX className="h-6 w-6" />
+            </div>
+            <p className="text-sm font-semibold text-foreground mb-1">
+              {t("没有匹配的文件")}
+            </p>
+            <p className="text-xs text-muted-foreground mb-4">
+              {t("尝试调整搜索关键词或筛选条件")}
+            </p>
             <Button
               variant="outline"
               size="sm"
@@ -377,8 +386,26 @@ export function FileGallery() {
               <RotateCcw className="h-3.5 w-3.5" />
               {t("清除")}
             </Button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/50 py-16 px-6 text-center animate-in fade-in duration-200">
+            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <FolderOpen className="h-7 w-7" />
+            </div>
+            <p className="text-base font-semibold text-foreground mb-1">
+              {t("暂无任何文件")}
+            </p>
+            <p className="text-xs text-muted-foreground mb-5 max-w-sm">
+              {t("支持图片、音频、视频与各类文档")}
+            </p>
+            <Button asChild size="sm" className="rounded-xl gap-2 px-4">
+              <Link href="/file-upload/">
+                <Upload className="h-3.5 w-3.5" />
+                <span>{t("上传文件")}</span>
+              </Link>
+            </Button>
+          </div>
+        )
       ) : (
         <FileViewRenderer viewMode={viewMode} files={currentFiles} />
       )}

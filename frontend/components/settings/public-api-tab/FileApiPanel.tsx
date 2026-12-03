@@ -51,7 +51,11 @@ async function request<T>(
   );
 }
 
-export function FileApiPanel() {
+export function FileApiPanel({
+  showFooterLinks = true,
+}: {
+  showFooterLinks?: boolean;
+}) {
   const locale = useLocale();
   const [status, setStatus] = useState<FileApiTokenStatus | null>(null);
   const [failed, setFailed] = useState(false);
@@ -421,22 +425,17 @@ export function FileApiPanel() {
         )}
       </p>
 
-      <div className="flex flex-wrap gap-4 pt-1 border-t border-border/60 text-sm text-primary">
-        <Link
-          href="/api-docs/"
-          className="inline-flex items-center gap-1.5 font-medium hover:underline"
-        >
-          <BookOpen className="h-4 w-4" />
-          {t("API 调用说明")}
-        </Link>
-        <Link
-          href="/api-keys/"
-          className="inline-flex items-center gap-1.5 font-medium hover:underline"
-        >
-          <KeyRound className="h-4 w-4" />
-          {t("API 密钥管理")}
-        </Link>
-      </div>
+      {showFooterLinks && (
+        <div className="flex flex-wrap gap-4 pt-1 border-t border-border/60 text-sm text-primary">
+          <Link
+            href="/api-docs/"
+            className="inline-flex items-center gap-1.5 font-medium hover:underline"
+          >
+            <BookOpen className="h-4 w-4" />
+            {t("API 调用说明")}
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

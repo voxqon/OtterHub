@@ -10,6 +10,7 @@ import {
   useHasAnySelection,
 } from "@/stores/file";
 import { ViewMode } from "@/lib/types";
+import { getWorkspacePage } from "@/lib/workspace-pages";
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
@@ -18,8 +19,9 @@ import { SettingsDialog } from "@/components/settings/SettingsDialog";
 
 export function FileWorkspace({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const page = pathname === "/" ? "files" : "upload";
+  const page = getWorkspacePage(pathname);
   const isFilesPage = page === "files";
+  const isUploadPage = page === "upload";
   const hasAnySelection = useHasAnySelection();
 
   const { fetchNextPage, refreshActiveBucket } = useFileDataStore();
@@ -81,10 +83,17 @@ export function FileWorkspace({ children }: { children: ReactNode }) {
           />
 
           <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-            <div hidden={isFilesPage}>
-              <FileUploadZone active={!isFilesPage} />
+            <div
+              hidden={!isUploadPage}
+              className={isUploadPage ? "animate-page-enter" : undefined}
+            >
+              <FileUploadZone active={isUploadPage} />
             </div>
-            {children}
+            {!isUploadPage && (
+              <div key={page} className="animate-page-enter">
+                {children}
+              </div>
+            )}
           </main>
 
           {isFilesPage && showBatchBar && <BatchOperationsBar />}

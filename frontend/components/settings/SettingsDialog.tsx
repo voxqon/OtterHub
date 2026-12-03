@@ -147,7 +147,10 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 
           {/* 右侧内容区 */}
           <main className="flex-1 p-4 sm:p-6 md:p-8 overflow-hidden flex flex-col bg-background">
-            <div className="flex-1 min-h-0">
+            <div
+              key={activeTab}
+              className="flex-1 min-h-0 animate-in fade-in slide-in-from-bottom-1 duration-200"
+            >
               {activeTab === SettingTab.Wallpaper && <WallpaperTab />}
               {activeTab === SettingTab.General && (
                 <GeneralTab

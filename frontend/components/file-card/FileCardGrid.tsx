@@ -60,7 +60,7 @@ export function FileCardGrid({ file, actions }: FileCardGridProps) {
     <>
       <div
         className={cn(
-          "group relative flex flex-col rounded-2xl overflow-hidden border transition-all duration-200 bg-card shadow-2xs",
+          "group relative flex flex-col rounded-2xl overflow-hidden border transition-all duration-200 bg-card shadow-2xs hover:-translate-y-0.5",
           isSelected
             ? "border-primary ring-2 ring-primary/30 shadow-md shadow-primary/10"
             : "border-border hover:border-primary/40 hover:shadow-md"
@@ -109,7 +109,7 @@ export function FileCardGrid({ file, actions }: FileCardGridProps) {
             aria-label={isSelected ? t("取消") : t("选择")}
             onClick={handleSelect}
             className={cn(
-              "absolute top-2.5 left-2.5 z-10 flex h-7 w-7 items-center justify-center rounded-lg border transition-all backdrop-blur-md cursor-pointer",
+              "absolute top-2.5 left-2.5 z-10 flex h-7 w-7 items-center justify-center rounded-lg border transition-all duration-150 backdrop-blur-md cursor-pointer hover:scale-105 active:scale-95",
               isSelected
                 ? "bg-primary border-primary text-primary-foreground shadow-sm"
                 : "bg-black/40 border-white/40 text-white opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:bg-black/60"

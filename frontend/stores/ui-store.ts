@@ -19,3 +19,13 @@ export const useUIStore = create<SettingsUIState>()(
     }
   )
 );
+
+interface UploadStatusState {
+  activeCount: number;
+  setActiveCount: (count: number) => void;
+}
+
+export const useUploadStatusStore = create<UploadStatusState>((set) => ({
+  activeCount: 0,
+  setActiveCount: (activeCount) => set({ activeCount }),
+}));
