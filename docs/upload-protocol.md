@@ -41,13 +41,13 @@ Incomplete upload sessions and their receipts expire after one hour; completed
 parent records have no expiration.
 
 After refreshing the browser, select the same original file again. The browser
-uses its name, size, modification time, and a hash of three small samples to
-find its original key. Local storage holds the key and which indices need
-confirmation. It holds neither file bytes nor signed receipts. The sample is
-a file selection guard, not a whole-file checksum. If progress is stale, the
+uses the name, size, and modification time to find the upload session. The file
+list can also resume a specific session. Use the original unchanged file when
+resuming. Local storage holds the key and which indices need confirmation.
+It holds neither file bytes nor signed receipts. If progress is stale, the
 browser waits for locally confirmed indices to appear and temporarily defers
-retrying requests with unknown results. A lost or expired session cannot be
-recovered through the browser checkpoint.
+retrying requests with unknown results. An expired session cannot be recovered
+through the browser checkpoint.
 
 KV remains eventually consistent across locations. Signed receipts let completion
 avoid immediately rereading every chunk receipt, but new parent records and resume

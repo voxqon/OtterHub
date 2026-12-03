@@ -140,9 +140,7 @@ export async function saveCompletedUpload(
         idx,
         file_id,
         size,
-        ...(!metadata.contentStorage && telegramMessage
-          ? { telegramMessage }
-          : {}),
+        ...(telegramMessage ? { telegramMessage } : {}),
       }))
     ),
     {

@@ -4,7 +4,7 @@ import { createChunkStream } from "./chunk-stream";
 import { byteWindow } from "./byte-window";
 import { failResponse } from "@utils/response";
 import { encodeContentDisposition } from "../common";
-import { buildKeyId, getFileIdFromKey, getContentTypeByExt } from "../file";
+import { getFileIdFromKey, getContentTypeByExt } from "../file";
 
 import {
   FileMetadata,
@@ -21,31 +21,22 @@ import {
   validateChunksForMerge,
 } from "./shared-utils";
 import {
-  getTgFileId,
-  getTgImageVariantIds,
-  getTgFileSize,
   getVideoThumbId,
-  resolveFileDescriptor,
   buildTgApiUrl,
   buildTgFileUrl,
   getTgFilePath,
-  processGifFile,
   sendTelegramDeletionNotice,
 } from "./tg-tools";
 
-import { MAX_CHUNK_SIZE } from "@shared/types";
 import { analyzeImageAndEnrich, isSupportedImage } from "../ai/image-analysis";
 import { kvGetJSON } from "@utils/kv";
 import { CF } from "types";
 import { chunkReceiptKey, getStoredChunks } from "../chunk-upload";
 import { extractKeyFromTrash } from "./shared-utils";
 import { UploadRateLimitError } from "../upload-error";
-import { ContentUploadError } from "../content-digests";
 
 // Telegram存储适配器实现
 export class TGAdapter extends BaseAdapter {
-  protected readonly storage = "telegram" as const;
-
   constructor(env: any, kvName: string) {
     super(env, kvName);
   }
@@ -67,171 +58,36 @@ export class TGAdapter extends BaseAdapter {
     metadata: FileMetadata,
     waitUntil?: (p: Promise<any>) => void
   ): Promise<{ key: string }> {
-    if (this.contentIndex) {
-      const blob =
-        file instanceof Blob ? file : new Blob([Uint8Array.from(file)]);
-      const result = await this.uploadIndexed(blob, metadata, blob.type);
-      const image =
-        metadata.fileType === FileType.Image &&
-        isSupportedImage(blob.type, metadata.fileName);
-      if (image && this.env.AI) {
-        const task = this.enrichImage(result.key, blob);
-        if (waitUntil) waitUntil(task);
-        else await task;
-      }
-      return result;
-    }
-    if (metadata.fileSize > MAX_CHUNK_SIZE) {
-      throw new Error(`File size exceeds ${MAX_CHUNK_SIZE}MB`);
-    }
-
-    const { fileName } = metadata;
-
-    // 如果不是 File 实例，将其转换为 File
-    let finalFile: File;
-    if (file instanceof File) {
-      finalFile = file;
-    } else {
-      const extension = fileName.split(".").pop()?.toLowerCase() || "";
-      const contentType = getContentTypeByExt(extension);
-      finalFile = new File([file as unknown as BlobPart], fileName, {
-        type: contentType,
-      });
-    }
-
-    const { file: processedFile, fileName: processedFileName } =
-      await processGifFile(finalFile, fileName);
-
-    const { apiEndpoint, field, fileType, ext } = resolveFileDescriptor(
-      processedFile,
-      processedFileName
-    );
-
-    const formData = new FormData();
-    formData.append("chat_id", this.env.TG_CHAT_ID);
-    formData.append(field, processedFile);
-
-    const result = await this.sendToTelegram(formData, apiEndpoint);
-    if (!result.success) {
-      throw new Error(result.message);
-    }
-
-    const imageVariantIds =
-      fileType === FileType.Image
-        ? getTgImageVariantIds(result.data)
-        : { fileId: null, previewFileId: null };
-
-    const tgFileId = imageVariantIds.fileId ?? getTgFileId(result.data);
-    if (!tgFileId) {
-      throw new Error("Failed to extract Telegram file_id");
-    }
-
-    // 使用 Telegram 返回的实际文件大小（sendPhoto 会压缩图片）
-    const actualFileSize = getTgFileSize(result.data);
-    if (actualFileSize !== undefined) {
-      metadata.fileSize = actualFileSize;
-    }
-
-    // 图片和视频都尽量复用 Telegram 返回的小图能力
-    if (fileType === FileType.Image && imageVariantIds.previewFileId) {
-      metadata.thumbUrl = `/file/${imageVariantIds.previewFileId}/thumb`;
-    }
-    if (fileType === FileType.Video) {
-      const thumbFileId = getVideoThumbId(result.data);
-      if (thumbFileId) {
-        metadata.thumbUrl = `/file/${thumbFileId}/thumb`;
-      }
-    }
-
-    const key = buildKeyId(fileType, tgFileId, ext);
-    metadata.telegramMessages = [
-      {
-        chatId: result.data.result.chat?.id ?? this.env.TG_CHAT_ID,
-        messageId: result.data.result.message_id,
-      },
-    ];
-
-    const kv = this.env[this.kvName];
-    if (kv) {
-      const existing = await kv.getWithMetadata(key);
-      metadata.telegramMessages = [
-        ...(existing.metadata?.telegramMessages ?? []),
-        ...metadata.telegramMessages,
-      ];
-      await kv.put(key, "", { metadata });
-    }
-
-    // 图片上传成功后根据全局设置决定是否异步触发 AI 分析，优先使用 Telegram 返回的小图
+    const blob =
+      file instanceof Blob ? file : new Blob([Uint8Array.from(file)]);
+    const result = await this.uploadWithManifest(blob, metadata, blob.type);
     if (
-      kv &&
+      metadata.fileType === FileType.Image &&
       this.env.AI &&
-      fileType === FileType.Image &&
-      isSupportedImage(processedFile.type, processedFileName)
+      isSupportedImage(blob.type, metadata.fileName)
     ) {
-      let enableImageAnalysis = true;
-      try {
-        const settings = await kvGetJSON<Partial<GeneralSettings>>(
-          kv,
-          CF.SETTINGS_KEY,
-          {
-            enableImageAnalysis: true,
-          }
-        );
-        enableImageAnalysis = settings.enableImageAnalysis !== false;
-      } catch (err) {
-        console.warn(
-          "[AI] Failed to read image analysis setting, using default enabled:",
-          err
-        );
-      }
-
-      if (enableImageAnalysis) {
-        const enrichTask = analyzeImageAndEnrich(
-          this.env,
-          kv,
-          key,
-          processedFile,
-          {
-            previewFileId: imageVariantIds.previewFileId,
-            tgFileId: tgFileId,
-          }
-        );
-        if (waitUntil) {
-          waitUntil(enrichTask);
-        } else {
-          enrichTask.catch((err) =>
-            console.warn("[AI] Background enrich failed:", err)
-          );
-        }
-      }
+      const task = this.enrichImage(result.key, blob);
+      if (waitUntil) waitUntil(task);
+      else await task;
     }
-
-    return { key };
+    return result;
   }
 
   async uploadStream(
-    stream: ReadableStream,
+    stream: ReadableStream<Uint8Array>,
     metadata: FileMetadata,
-    waitUntil?: (p: Promise<any>) => void,
+    _waitUntil?: (p: Promise<any>) => void,
     mimeType?: string
   ): Promise<{ key: string }> {
-    if (this.contentIndex)
-      return this.uploadIndexed(stream, metadata, mimeType);
-    // Telegram 不支持流式上传，需要转为 Blob
-    const response = new Response(stream);
-    const blob = await response.blob();
-    // 如果提供了 mimeType，创建带类型的 Blob
-    const typedBlob = mimeType ? new Blob([blob], { type: mimeType }) : blob;
-    return this.uploadFile(typedBlob, metadata, waitUntil);
+    return this.uploadWithManifest(stream, metadata, mimeType);
   }
 
   /**
    * 上传分片到 Telegram 存储
-   * 由基类的 consumeChunk 模板方法调用
    */
   protected async uploadToTarget(
     chunkFile: File | Blob | Uint8Array,
-    parentKey: string,
+    _parentKey: string,
     chunkIndex: number,
     fileName?: string
   ): Promise<{
@@ -242,28 +98,14 @@ export class TGAdapter extends BaseAdapter {
     const formData = new FormData();
     formData.append("chat_id", this.env.TG_CHAT_ID);
 
-    // 确保是 File 实例以便带有文件名
-    let fileToUpload: File;
-    if (chunkIndex === 0 && fileName) {
-      // 如果是第一个分片且有文件名，使用原文件名以帮助Telegram识别文件类型（如视频）
-      const blob =
-        chunkFile instanceof File
-          ? chunkFile
-          : new Blob([chunkFile as unknown as BlobPart]);
-      const type = chunkFile instanceof File ? chunkFile.type : undefined;
-      fileToUpload = new File([blob], fileName, { type });
-    } else if (chunkFile instanceof File) {
-      fileToUpload = chunkFile;
-    } else {
-      fileToUpload = new File(
-        [chunkFile as unknown as BlobPart],
-        `part-${chunkIndex}`
-      );
-    }
+    const blob =
+      chunkFile instanceof Blob
+        ? chunkFile
+        : new Blob([Uint8Array.from(chunkFile)]);
+    const name = chunkIndex === 0 && fileName ? fileName : `part-${chunkIndex}`;
+    formData.append("document", blob, name);
 
-    formData.append("document", fileToUpload);
-
-    const response = await this.sendToTelegram(formData, "sendDocument");
+    const response = await this.sendToTelegram(formData);
     if (!response.success) throw new Error(response.message);
     const result = response.data;
     const chunkId = result.result?.document?.file_id;
@@ -290,7 +132,7 @@ export class TGAdapter extends BaseAdapter {
   }
 
   async get(key: string, req?: Request, item?: FileRecord): Promise<Response> {
-    const { fileId, isChunk } = getFileIdFromKey(key);
+    const { fileId } = getFileIdFromKey(key);
     const kv = this.env[this.kvName];
     // 优先获取 Metadata 判断文件类型
     const { value, metadata } = item ?? (await kv.getWithMetadata(key));
@@ -300,12 +142,12 @@ export class TGAdapter extends BaseAdapter {
     }
 
     // 检查是否为分片合并文件（依据 metadata.chunkInfo）
-    if (metadata.chunkInfo && (isChunk || metadata.contentStorage)) {
+    if (metadata.chunkInfo) {
       return await this.getMergedFile(key, req, metadata, value);
     }
 
     let pointer = fileId;
-    if (metadata.contentStorage) {
+    if (value || metadata.contentStorage) {
       try {
         pointer = (JSON.parse(value || "[]") as Chunk[])[0]?.file_id;
         if (!pointer)
@@ -332,59 +174,19 @@ export class TGAdapter extends BaseAdapter {
     }
   }
 
-  protected async openContentPart(
-    id: string
-  ): Promise<ReadableStream<Uint8Array>> {
-    const filePath = await this.getCachedTgFilePath(id);
-    if (!filePath)
-      throw new ContentUploadError("Stored file content is unavailable");
-    const response = await fetch(
-      buildTgFileUrl(this.env.TG_BOT_TOKEN, filePath, this.env.TG_API_BASE_URL),
-      {
-        signal: AbortSignal.timeout(60_000),
-      }
-    );
-    if (response.status !== 200 || !response.body) {
-      await response.body?.cancel();
-      throw new ContentUploadError("Stored file content is unavailable");
-    }
-    return response.body;
-  }
-
-  protected async verifyContentPart(part: UploadedChunk) {
-    const path = await this.getCachedTgFilePath(part.file_id, true);
-    if (!path)
-      throw new ContentUploadError("Stored file content is unavailable");
-    const response = await fetch(
-      buildTgFileUrl(this.env.TG_BOT_TOKEN, path, this.env.TG_API_BASE_URL),
-      {
-        headers: part.size ? { Range: "bytes=0-0" } : undefined,
-        signal: AbortSignal.timeout(15_000),
-      }
-    );
-    await response.body?.cancel();
-    if (!response.ok)
-      throw new ContentUploadError("Stored file content is unavailable");
-  }
-
-  protected async removeContentParts(parts: Omit<UploadedChunk, "idx">[]) {
+  protected async removeUnpublishedParts(parts: UploadedChunk[]) {
     const pending: TelegramMessageRef[] = [];
-    const removed: string[] = [];
     const signal = AbortSignal.timeout(15_000);
-    for (const { file_id, telegramMessage } of parts) {
+    for (const { telegramMessage } of parts) {
       if (!telegramMessage) continue;
       if (
-        !signal.aborted &&
-        (await this.tryDeleteMessage(telegramMessage, signal))
-      ) {
-        removed.push(file_id);
-      } else {
+        signal.aborted ||
+        !(await this.tryDeleteMessage(telegramMessage, signal))
+      )
         pending.push(telegramMessage);
-      }
     }
     if (pending.length)
       await this.sendDeletionNotices("content", "OtterHub", pending);
-    return removed;
   }
 
   /**
@@ -456,7 +258,7 @@ export class TGAdapter extends BaseAdapter {
         }
         tgResp = await fetchFromTg(filePath);
       }
-      if (metadata.contentStorage && !tgResp.ok && tgResp.status !== 416) {
+      if (!tgResp.ok && tgResp.status !== 416) {
         await tgResp.body?.cancel();
         return failResponse(
           "Stored file content is unavailable",
@@ -630,20 +432,19 @@ export class TGAdapter extends BaseAdapter {
     const kv = this.env[this.kvName];
     const item = await this.getFileMetadataWithValue(key);
     if (!item) return { isDeleted: false };
-    if (item.metadata.contentStorage) return this.deleteIndexed(key);
+    if (item.metadata.contentStorage) return this.deleteSharedRecord(key);
     const originalKey = extractKeyFromTrash(key);
     const chunks = item.metadata.chunkInfo
-      ? await getStoredChunks(kv, originalKey, item.value)
-      : [];
+      ? await getStoredChunks(kv, originalKey, item.value, item.metadata)
+      : ((item.value ? JSON.parse(item.value) : []) as UploadedChunk[]);
     const messages = [
       ...(item.metadata.telegramMessages ?? []),
       ...chunks.flatMap((chunk) =>
         chunk.telegramMessage ? [chunk.telegramMessage] : []
       ),
     ];
-    const missingReferences = item.metadata.chunkInfo
-      ? chunks.some((chunk) => !chunk.telegramMessage)
-      : messages.length === 0;
+    const missingReferences =
+      messages.length === 0 || chunks.some((chunk) => !chunk.telegramMessage);
     const pendingMessages = new Map(
       messages.map((message) => [
         `${message.chatId}:${message.messageId}`,
@@ -751,10 +552,7 @@ export class TGAdapter extends BaseAdapter {
     }
   }
 
-  private async sendToTelegram(
-    formData: FormData,
-    apiEndpoint: string
-  ): Promise<ApiResponse<any>> {
+  private async sendToTelegram(formData: FormData): Promise<ApiResponse<any>> {
     let retriedRateLimit = false;
     const deadline = Date.now() + 120_000;
     for (;;) {
@@ -764,7 +562,7 @@ export class TGAdapter extends BaseAdapter {
         response = await fetch(
           buildTgApiUrl(
             this.env.TG_BOT_TOKEN,
-            apiEndpoint,
+            "sendDocument",
             this.env.TG_API_BASE_URL
           ),
           {
@@ -800,18 +598,6 @@ export class TGAdapter extends BaseAdapter {
           throw new UploadRateLimitError(seconds);
         retriedRateLimit = true;
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        continue;
-      }
-      if (
-        apiEndpoint === "sendPhoto" &&
-        response.status === 400 &&
-        data?.ok === false
-      ) {
-        const document = new FormData();
-        document.append("chat_id", formData.get("chat_id") as string);
-        document.append("document", formData.get("photo") as File);
-        formData = document;
-        apiEndpoint = "sendDocument";
         continue;
       }
       return {

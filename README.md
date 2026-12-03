@@ -223,19 +223,11 @@ curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
 1. 在 Cloudflare Dashboard 创建 KV 命名空间 `oh_file_url`
 2. 将 `oh_file_url` 绑定到 Pages 项目，变量名也设为 `oh_file_url`
 
-### 4. 绑定文件内容索引
+### 4. 文件存储
 
-新上传文件的 MD5、SHA-256 和内容复用需要一个 D1 数据库。现有 KV 继续保存每次上传的文件记录，现有 R2 或 Telegram 继续保存文件内容。
+KV 保存文件记录、分片清单和续传回执。文件字节由 Telegram 保存，本地开发使用 R2。新上传各自保存，上传流程不计算文件内容哈希。
 
-1. 为 Pages 的目标环境创建 D1 数据库，例如 `otterhub-content`。
-2. 在 Wrangler 配置中添加该数据库的名称、实际 ID 和绑定名 `FILE_CONTENT_DB`，并将 `migrations_dir` 指向仓库的 `migrations` 目录。可以参考 [`wrangler.content.local.jsonc`](wrangler.content.local.jsonc) 的结构。使用独立的生产和预览数据库。
-3. 在启用绑定前运行 `npx wrangler d1 migrations apply FILE_CONTENT_DB --remote --config <配置文件>`，然后在 Pages 项目中将数据库绑定为 `FILE_CONTENT_DB` 并重新部署。`npm run dev:backend` 会自动应用本地迁移，单独运行可用 `npm run db:migrate:local`。
-
-迁移只创建内容索引和引用表。已有文件、直链和分片继续沿用原记录下载，历史文件不回填哈希，也不自动合并。未绑定 D1 的旧部署继续使用原上传路径。绑定后请保留数据库及其引用，以便安全地永久删除新文件。
-
-网页、URL 和上传 API 对实际字节计算哈希，每次上传保留各自的名称和权限。索引还按存储后端区分内容。Telegram 改用 `sendDocument` 保存这些上传的原始字节。由 Telegram webhook 登记的频道文件已由 Telegram 保存，继续使用原导入流程。
-
-手动永久删除只清理最后一个引用的内容块。未完成上传和回收站过期仍沿用原来的清理策略。对于服务中断后停留在 `writing` 或 `deleting` 的索引项，先核对 `file_content_parts` 的引用和 R2 对象或 Telegram 消息，再修复索引。Telegram 上传结果未知时，服务不会盲目重发该内容。
+升级后可以从 Pages 移除 `FILE_CONTENT_DB` 绑定。以前完成的文件使用 KV 清单，仍可通过原链接下载。删除旧版共享文件时只删除文件记录，保留底层内容供其他记录使用。旧版未完成上传中仅记录在 D1 的分片需重新上传。
 
 ### 5. （可选）绑定 Workers AI
 
@@ -504,10 +496,9 @@ OtterHub/
 - [x] 文件管理 API（Bearer Token、1000 MiB 分段上传、网页文档与密钥获取/重置/停用）
 - [ ] 申请 TG API ID，自建 Telegram Bot API Server, 单个文件下载上限可提升至 2GB
 - [ ] ~~TG Webhook 上传同步文件标签~~（会额外消耗一次 KV 读取额度）
-
-- [ ] KV vs D1 数据库评估
   - 优点：SQL、关系模型、文件夹结构更自然
   - 当前结论：KV 足够，暂不迁移
+
 - [ ] ~~文件夹系统~~ （已通过「文件名前缀 + 搜索 + Tag」实现等效能力）
 
 ---

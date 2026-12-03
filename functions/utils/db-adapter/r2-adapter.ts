@@ -15,7 +15,6 @@ import {
   MAX_CHUNK_NUM,
   type UploadedChunk,
 } from "@shared/types";
-import { ContentUploadError } from "../content-digests";
 import {
   extractKeyFromTrash,
   parseRangeHeader,
@@ -37,17 +36,13 @@ export class R2Adapter extends BaseAdapter {
     file: File | Blob | Uint8Array,
     metadata: FileMetadata
   ): Promise<{ key: string }> {
-    if (this.contentIndex) {
-      const blob =
-        file instanceof Blob ? file : new Blob([Uint8Array.from(file)]);
-      return this.uploadIndexed(blob, metadata, blob.type);
-    }
     const fileId = getUniqueFileId();
     const fileName = metadata.fileName;
     const fileExtension = (fileName.split(".").pop() ?? "").toLowerCase();
 
     const mimeType = (file as any).type || getContentTypeByExt(fileExtension);
     const fileType = getFileTypeByMimeOrExt(mimeType, fileExtension);
+    metadata.fileType = fileType;
 
     // 构建带有前缀的完整fileId
     const key = buildKeyId(fileType, fileId, fileExtension);
@@ -73,31 +68,7 @@ export class R2Adapter extends BaseAdapter {
     waitUntil?: (p: Promise<any>) => void,
     mimeType?: string
   ): Promise<{ key: string }> {
-    if (this.contentIndex)
-      return this.uploadIndexed(stream, metadata, mimeType);
-    const fileId = getUniqueFileId();
-    const fileName = metadata.fileName;
-    const fileExtension = (fileName.split(".").pop() ?? "").toLowerCase();
-    // 优先使用传入的 mimeType,否则根据扩展名推导
-    const contentType = mimeType || getContentTypeByExt(fileExtension);
-
-    const fileType = getFileTypeByMimeOrExt(contentType, fileExtension);
-
-    const key = buildKeyId(fileType, fileId, fileExtension);
-
-    // 直接流式上传到 R2
-    await this.env[this.bucketName].put(key, stream, {
-      httpMetadata: {
-        contentType,
-      },
-    });
-
-    // 保存元数据
-    if (this.env[this.kvName]) {
-      await this.env[this.kvName].put(key, "", { metadata });
-    }
-
-    return { key };
+    return this.uploadWithManifest(stream, metadata, mimeType);
   }
 
   /**
@@ -108,13 +79,10 @@ export class R2Adapter extends BaseAdapter {
     chunkFile: File | Blob | Uint8Array,
     parentKey: string,
     chunkIndex: number,
-    _fileName?: string,
-    contentId?: string
+    _fileName?: string
   ): Promise<string> {
     const bucket = this.env[this.bucketName];
-    const chunkId = contentId
-      ? `content/${contentId}`
-      : this.getTempChunkId(parentKey, chunkIndex);
+    const chunkId = this.getTempChunkId(parentKey, chunkIndex);
 
     const stored = await bucket.put(chunkId, chunkFile, {
       // A stale KV receipt or a lost KV write must not overwrite a chunk
@@ -148,23 +116,8 @@ export class R2Adapter extends BaseAdapter {
     return await this.getSingleFile(key, req, item);
   }
 
-  protected async openContentPart(id: string) {
-    const object = await this.env[this.bucketName].get(id);
-    if (!object?.body)
-      throw new ContentUploadError("Stored file content is unavailable");
-    return object.body;
-  }
-
-  protected async verifyContentPart(part: UploadedChunk) {
-    const object = await this.env[this.bucketName].head(part.file_id);
-    if (object?.size !== part.size)
-      throw new ContentUploadError("Stored file content is unavailable");
-  }
-
-  protected async removeContentParts(parts: Omit<UploadedChunk, "idx">[]) {
-    const keys = parts.map((part) => part.file_id);
-    await this.env[this.bucketName].delete(keys);
-    return keys;
+  protected async removeUnpublishedParts(parts: UploadedChunk[]) {
+    await this.env[this.bucketName].delete(parts.map((part) => part.file_id));
   }
 
   private async getSingleFile(
@@ -173,10 +126,9 @@ export class R2Adapter extends BaseAdapter {
     existingItem?: FileRecord
   ): Promise<Response> {
     try {
-      const pointer =
-        existingItem?.metadata.contentStorage && existingItem.value
-          ? (JSON.parse(existingItem.value) as Chunk[])[0]?.file_id
-          : undefined;
+      const pointer = existingItem?.value
+        ? (JSON.parse(existingItem.value) as Chunk[])[0]?.file_id
+        : undefined;
       const r2Key = pointer ?? extractKeyFromTrash(key);
       let range = req?.headers.get("Range");
       let object = await this.env[this.bucketName].get(
@@ -309,9 +261,13 @@ export class R2Adapter extends BaseAdapter {
         try {
           for (let i = 0; i < touched.length; i += 6)
             await Promise.all(
-              touched
-                .slice(i, i + 6)
-                .map((chunk) => this.verifyContentPart(chunk))
+              touched.slice(i, i + 6).map(async (chunk) => {
+                const object = await this.env[this.bucketName].head(
+                  chunk.file_id
+                );
+                if (object?.size !== chunk.size)
+                  throw new Error("Missing stored chunk");
+              })
             );
         } catch {
           return failResponse("Stored file content is unavailable", 404);
@@ -371,7 +327,8 @@ export class R2Adapter extends BaseAdapter {
   async delete(key: string): Promise<{ isDeleted: boolean }> {
     try {
       const item = await this.getFileMetadataWithValue(key);
-      if (item?.metadata.contentStorage) return await this.deleteIndexed(key);
+      if (item?.metadata.contentStorage)
+        return await this.deleteSharedRecord(key);
       let chunks: Chunk[] = [];
       if (item?.value) {
         try {

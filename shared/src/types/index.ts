@@ -44,8 +44,10 @@ export type FileMetadata = {
   fileName: string;
   originalFileName?: string;
   fileType?: FileType;
+  /** Historical values from the former content index. */
   md5?: string;
   sha256?: string;
+  /** Historical files may share their stored content with other records. */
   contentStorage?: "r2" | "telegram";
   fileSize: number;
   uploadedAt: number; // 时间戳

@@ -51,26 +51,8 @@ function checkpoint(
   }
 }
 
-export async function fileFingerprint(file: File) {
-  if (!globalThis.crypto?.subtle) return undefined;
-  // Resume only when every byte is the same, even if a file was edited without
-  // changing its name, size or modification time. The server computes the
-  // actual whole-file hashes independently.
-  const digests: ArrayBuffer[] = [];
-  for (let offset = 0; offset < file.size; offset += MAX_CHUNK_SIZE) {
-    const part = await file
-      .slice(offset, offset + MAX_CHUNK_SIZE)
-      .arrayBuffer();
-    digests.push(await crypto.subtle.digest("SHA-256", part));
-  }
-  const data = await new Blob([
-    JSON.stringify([file.name, file.size, file.lastModified]),
-    ...digests,
-  ]).arrayBuffer();
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-  return Array.from(hash, (value) => value.toString(16).padStart(2, "0")).join(
-    ""
-  );
+export function fileCheckpointKey(file: File) {
+  return JSON.stringify([file.name, file.size, file.lastModified]);
 }
 
 function wait(ms: number, signal: AbortSignal) {
@@ -160,15 +142,11 @@ export async function runChunkUpload(
   const report = (stage: UploadStage, percent?: number) =>
     options.onStage?.(stage, percent);
   report("preparing");
-  const fingerprint = await fileFingerprint(file);
-  const flightKey =
-    fingerprint ??
-    existingKey ??
-    `${file.name}:${file.size}:${file.lastModified}`;
+  const flightKey = fileCheckpointKey(file);
   if (activeKeys.has(flightKey)) throw new Error(t("这个文件已在上传队列中"));
   activeKeys.add(flightKey);
   try {
-    const local = fingerprint ? checkpoint(fingerprint) : undefined;
+    const local = checkpoint(flightKey);
     let session =
       local && (!existingKey || existingKey === local.key) ? local : undefined;
     const resume = Boolean(session || existingKey);
@@ -181,10 +159,8 @@ export async function runChunkUpload(
     const { key } = session;
     const uncertainUntil = (session.uncertainUntil ??= {});
     const confirmed = new Set(session.confirmed);
-    const save = () => {
-      if (fingerprint)
-        checkpoint(fingerprint, { ...session, confirmed: [...confirmed] });
-    };
+    const save = () =>
+      checkpoint(flightKey, { ...session, confirmed: [...confirmed] });
     save();
     const total = payload.totalChunks;
     const receipts = new Map<number, string>();
@@ -322,7 +298,7 @@ export async function runChunkUpload(
       update("confirming");
       metadata = await finish();
     }
-    if (fingerprint) checkpoint(fingerprint, null);
+    checkpoint(flightKey, null);
     return { key, metadata };
   } finally {
     activeKeys.delete(flightKey);

@@ -505,7 +505,7 @@ describe("Optimization regressions", function () {
     let initializations = 0;
     let progressReads = 0;
     let failSecond = true;
-    const storageKey = `otterhub:upload:${origin}:${await api.fileFingerprint(file)}`;
+    const storageKey = `otterhub:upload:${origin}:${api.fileCheckpointKey(file)}`;
     uploadHandler = async (request, response) => {
       const url = new URL(request.url, origin);
       const json = (data) => {
@@ -1318,9 +1318,9 @@ describe("Optimization regressions", function () {
           }
         );
         assert.deepEqual(
-          (await env.oh_file_url.getWithMetadata(key)).metadata
-            .telegramMessages,
-          [{ chatId: "test-chat", messageId: 1 }]
+          JSON.parse((await env.oh_file_url.getWithMetadata(key)).value)[0]
+            .telegramMessage,
+          { chatId: "test-chat", messageId: 1 }
         );
         await adapter.moveToTrash(key);
         assert.equal((await stats()).deleted.length, 0);
@@ -1341,7 +1341,7 @@ describe("Optimization regressions", function () {
         );
       });
 
-      it("retains all chat references when uploads return the same file identifier", async () => {
+      it("keeps independent records when Telegram returns the same file identifier", async () => {
         const env = { ...makeEnv(), TG_BOT_TOKEN: "duplicate" };
         const adapter = new api.TGAdapter(env, "oh_file_url");
         const upload = () =>
@@ -1351,16 +1351,11 @@ describe("Optimization regressions", function () {
           });
         const first = await upload();
         const second = await upload();
-        assert.equal(first.key, second.key);
-        assert.deepEqual(
-          (await env.oh_file_url.getWithMetadata(first.key)).metadata
-            .telegramMessages,
-          [
-            { chatId: "test-chat", messageId: 1 },
-            { chatId: "test-chat", messageId: 2 },
-          ]
-        );
+        assert.notEqual(first.key, second.key);
         assert.deepEqual(await adapter.delete(first.key), { isDeleted: true });
+        assert.deepEqual((await stats()).deleted, ["test-chat:1"]);
+        assert.equal((await adapter.get(second.key)).status, 200);
+        assert.deepEqual(await adapter.delete(second.key), { isDeleted: true });
         assert.deepEqual((await stats()).deleted, [
           "test-chat:1",
           "test-chat:2",
