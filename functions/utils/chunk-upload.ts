@@ -93,6 +93,17 @@ export async function finalizeUpload(
     for (const chunk of uploadedChunks) chunks.set(chunk.idx, chunk);
   }
   const sorted = [...chunks.values()].sort((a, b) => a.idx - b.idx);
+  validateUploadParts(metadata, sorted);
+  if (completed) return metadata;
+  return saveCompletedUpload(kv, key, metadata, sorted);
+}
+
+export function validateUploadParts(
+  metadata: FileMetadata,
+  sorted: UploadedChunk[]
+) {
+  if (!metadata.chunkInfo) throw new Error("Not a chunked file");
+  const { total } = metadata.chunkInfo;
   if (sorted.length !== total) throw new Error("Incomplete upload");
   for (let index = 0; index < total; index++) {
     const chunk = sorted[index];
@@ -104,12 +115,22 @@ export async function finalizeUpload(
       throw new Error("Invalid chunk manifest");
     }
   }
-  if (completed) return metadata;
+}
+
+export async function saveCompletedUpload(
+  kv: KVNamespace,
+  key: string,
+  metadata: FileMetadata,
+  sorted: UploadedChunk[]
+) {
   const completedMetadata: FileMetadata = {
     ...metadata,
     thumbUrl:
       metadata.thumbUrl ?? sorted.find((chunk) => chunk.thumbUrl)?.thumbUrl,
-    chunkInfo: { total, uploadedIndices: sorted.map((chunk) => chunk.idx) },
+    chunkInfo: metadata.chunkInfo && {
+      total: sorted.length,
+      uploadedIndices: sorted.map((chunk) => chunk.idx),
+    },
   };
   // Only completion writes the parent key; independent chunk receipts never overwrite it.
   await kv.put(
@@ -119,7 +140,9 @@ export async function finalizeUpload(
         idx,
         file_id,
         size,
-        ...(telegramMessage ? { telegramMessage } : {}),
+        ...(!metadata.contentStorage && telegramMessage
+          ? { telegramMessage }
+          : {}),
       }))
     ),
     {

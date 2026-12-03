@@ -57,7 +57,7 @@ function stageLabel(stage: UploadStage) {
   }
 }
 
-export function FileUploadZone() {
+export function FileUploadZone({ active }: { active: boolean }) {
   useLocale();
   const addFileLocal = useFileDataStore((s) => s.addFileLocal);
   const { nsfwDetection, defaultUploadTags } = useGeneralSettingsStore();
@@ -223,23 +223,14 @@ export function FileUploadZone() {
 
   const handleFiles = useCallback(
     (files: FileList | File[]) => {
-      for (let file of Array.from(files)) {
+      for (const file of Array.from(files)) {
         if (file.size > MAX_FILE_SIZE) {
           toast.warning(t("文件大小超过 {0}", formatFileSize(MAX_FILE_SIZE)));
           continue;
         }
         if (file.name.length > MAX_FILENAME_LENGTH) {
-          const extIndex = file.name.lastIndexOf(".");
-          const ext =
-            extIndex > 0 && file.name.length - extIndex < MAX_FILENAME_LENGTH
-              ? file.name.slice(extIndex)
-              : "";
-          const name =
-            file.name.slice(0, MAX_FILENAME_LENGTH - ext.length) + ext;
-          file = new File([file], name, {
-            type: file.type,
-            lastModified: file.lastModified,
-          });
+          toast.warning(t("文件名不能超过 {0} 个字符", MAX_FILENAME_LENGTH));
+          continue;
         }
         const id = String(nextId.current++);
         filesRef.current.set(id, file);
@@ -248,18 +239,9 @@ export function FileUploadZone() {
     },
     [startFile]
   );
-  // Listen for Header / EmptyState upload trigger event
-  useEffect(() => {
-    const onTrigger = () => {
-      fileInputRef.current?.click();
-    };
-    window.addEventListener("otterhub:trigger-upload", onTrigger);
-    return () =>
-      window.removeEventListener("otterhub:trigger-upload", onTrigger);
-  }, []);
-
   // Full-window file drag-and-drop listener
   useEffect(() => {
+    if (!active) return;
     const hasFiles = (e: DragEvent) =>
       Array.from(e.dataTransfer?.types || []).includes("Files");
 
@@ -302,7 +284,7 @@ export function FileUploadZone() {
       window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, [handleFiles]);
+  }, [active, handleFiles]);
 
   const progressEntries = Object.entries(uploadProgress);
 

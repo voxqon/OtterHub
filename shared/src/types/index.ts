@@ -42,6 +42,11 @@ export type FileItem = {
 // 文件元数据类型
 export type FileMetadata = {
   fileName: string;
+  originalFileName?: string;
+  fileType?: FileType;
+  md5?: string;
+  sha256?: string;
+  contentStorage?: "r2" | "telegram";
   fileSize: number;
   uploadedAt: number; // 时间戳
   liked: boolean; // 是否被收藏

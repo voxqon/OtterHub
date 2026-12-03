@@ -8,7 +8,6 @@ import {
   X,
   Menu,
   RefreshCw,
-  Upload,
   Trash2,
   Settings,
   LogOut,
@@ -29,13 +28,12 @@ import { APP_NAME } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { FileTypeDropdown } from "./FileTypeDropdown";
 import { ImageLoadModeToggle } from "./ImageLoadModeToggle";
 import { SafeModeToggle } from "./SafeModeToggle";
 import { ThemeToggle } from "./ThemeToggle";
 import { LanguageSelect } from "./LanguageSelect";
 import { OtterLogo } from "./OtterLogo";
-import { WORKSPACE_FILE_TYPES } from "./WorkspaceSidebar";
+import { WORKSPACE_PAGES } from "./WorkspaceSidebar";
 import {
   Sheet,
   SheetTrigger,
@@ -45,22 +43,16 @@ import {
 } from "./ui/sheet";
 
 interface HeaderProps {
+  page: (typeof WORKSPACE_PAGES)[number]["id"];
   onOpenTrash?: () => void;
   onOpenSettings?: () => void;
 }
 
-export function triggerUploadPicker() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("otterhub:trigger-upload"));
-  }
-}
-
-export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
+export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
   useLocale();
   const router = useRouter();
   const { searchQuery, setSearchQuery } = useFileQueryStore();
   const activeType = useFileDataStore((s) => s.activeType);
-  const setActiveType = useFileDataStore((s) => s.setActiveType);
   const fetchBucket = useFileDataStore((s) => s.fetchBucket);
   const buckets = useFileBuckets();
   const bucket = useActiveBucket();
@@ -69,13 +61,13 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const activeCategory = WORKSPACE_FILE_TYPES.find(
-    (item) => item.id === activeType
-  );
+  const activePage = WORKSPACE_PAGES.find((item) => item.id === page)!;
+  const isFilesPage = page === "files";
   const trashCount = buckets[FileType.Trash]?.items.length ?? 0;
 
   // "/" keyboard shortcut to focus search on desktop
   useEffect(() => {
+    if (!isFilesPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -94,7 +86,7 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [isFilesPage]);
 
   const handleRefresh = () => {
     void fetchBucket(activeType, true);
@@ -116,7 +108,7 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
     <header className="sticky top-0 z-30 w-full border-b border-border/80 bg-glass-bg backdrop-blur-xl">
       {/* Mobile Header (< md) */}
       <div className="flex md:hidden h-14 items-center px-3 gap-2">
-        {showMobileSearch ? (
+        {isFilesPage && showMobileSearch ? (
           <div className="flex w-full items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -188,45 +180,25 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
                       <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                         {t("文件库")}
                       </p>
-                      {WORKSPACE_FILE_TYPES.map((item) => {
-                        const Icon = item.icon;
-                        const isActive = activeType === item.id;
-                        const itemBucket = buckets[item.id];
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              void setActiveType(item.id);
-                              setMobileMenuOpen(false);
-                            }}
+                      {WORKSPACE_PAGES.map(
+                        ({ id, href, label, icon: Icon }) => (
+                          <Link
+                            key={id}
+                            href={href}
+                            onClick={() => setMobileMenuOpen(false)}
+                            aria-current={id === page ? "page" : undefined}
                             className={cn(
-                              "w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-                              isActive
+                              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
+                              id === page
                                 ? "bg-primary text-primary-foreground"
                                 : "text-foreground/80 hover:bg-muted"
                             )}
                           >
-                            <span className="flex items-center gap-3">
-                              <Icon className="h-4 w-4" />
-                              {t(item.label)}
-                            </span>
-                            {itemBucket?.initialized && (
-                              <span
-                                className={cn(
-                                  "text-xs font-mono tabular-nums px-1.5 py-0.5 rounded",
-                                  isActive
-                                    ? "bg-primary-foreground/20"
-                                    : "bg-muted text-muted-foreground"
-                                )}
-                              >
-                                {itemBucket.items.length}
-                                {itemBucket.hasMore ? "+" : ""}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
+                            <Icon className="h-4 w-4" />
+                            {t(label)}
+                          </Link>
+                        )
+                      )}
                     </div>
 
                     <div className="space-y-1">
@@ -316,40 +288,36 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
               </Sheet>
 
               <OtterLogo size="sm" />
-              <FileTypeDropdown />
+              <h1 className="text-sm font-semibold truncate">
+                {t(activePage.label)}
+              </h1>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={handleRefresh}
-                disabled={bucket.loading}
-                aria-label={t("刷新")}
-                className="h-9 w-9 rounded-xl text-muted-foreground"
-              >
-                <RefreshCw
-                  className={cn("h-4 w-4", bucket.loading && "animate-spin")}
-                />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setShowMobileSearch(true)}
-                aria-label={t("搜索文件...")}
-                className="h-9 w-9 rounded-xl text-muted-foreground"
-              >
-                <Search className="h-4 w-4" />
-              </Button>
-              <Button
-                size="icon"
-                onClick={triggerUploadPicker}
-                aria-label={t("上传文件")}
-                className="h-9 w-9 rounded-xl shadow-xs"
-              >
-                <Upload className="h-4 w-4" />
-              </Button>
-            </div>
+            {isFilesPage && (
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleRefresh}
+                  disabled={bucket.loading}
+                  aria-label={t("刷新")}
+                  className="h-9 w-9 rounded-xl text-muted-foreground"
+                >
+                  <RefreshCw
+                    className={cn("h-4 w-4", bucket.loading && "animate-spin")}
+                  />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowMobileSearch(true)}
+                  aria-label={t("搜索文件...")}
+                  className="h-9 w-9 rounded-xl text-muted-foreground"
+                >
+                  <Search className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -357,19 +325,19 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
       {/* Desktop / Tablet Command Header (md+) */}
       <div className="hidden md:flex h-16 items-center justify-between gap-4 px-6 lg:px-8">
         <div className="flex items-center gap-3 min-w-0">
-          {activeCategory && (
+          {
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
-                <activeCategory.icon className="h-4 w-4" />
+                <activePage.icon className="h-4 w-4" />
               </div>
               <div className="min-w-0">
                 <h1 className="text-base font-bold tracking-tight text-foreground truncate">
-                  {t(activeCategory.label)}
+                  {t(activePage.label)}
                 </h1>
               </div>
             </div>
-          )}
-          {bucket.loading && (
+          }
+          {isFilesPage && bucket.loading && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
               <RefreshCw className="h-3 w-3 animate-spin" />
               {t("加载中")}
@@ -377,62 +345,55 @@ export function Header({ onOpenTrash, onOpenSettings }: HeaderProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="relative group w-60 lg:w-80">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-            <Input
-              ref={searchInputRef}
-              placeholder={t("搜索文件...")}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  if (searchQuery) setSearchQuery("");
-                  else searchInputRef.current?.blur();
-                }
-              }}
-              className="h-9.5 w-full rounded-xl border-border bg-card/80 pl-9 pr-14 text-sm shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/25 transition-all"
-            />
-            {searchQuery ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setSearchQuery("")}
-                aria-label={t("清除")}
-                className="absolute right-1 top-1/2 -translate-y-1/2 h-7.5 w-7.5 text-muted-foreground hover:text-foreground rounded-lg"
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            ) : (
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden lg:inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
-                /
-              </kbd>
-            )}
+        {isFilesPage && (
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="relative group w-60 lg:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+              <Input
+                ref={searchInputRef}
+                placeholder={t("搜索文件...")}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    if (searchQuery) setSearchQuery("");
+                    else searchInputRef.current?.blur();
+                  }
+                }}
+                className="h-9.5 w-full rounded-xl border-border bg-card/80 pl-9 pr-14 text-sm shadow-2xs focus-visible:ring-2 focus-visible:ring-primary/25 transition-all"
+              />
+              {searchQuery ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setSearchQuery("")}
+                  aria-label={t("清除")}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 h-7.5 w-7.5 text-muted-foreground hover:text-foreground rounded-lg"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              ) : (
+                <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden lg:inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+                  /
+                </kbd>
+              )}
+            </div>
+
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={handleRefresh}
+              disabled={bucket.loading}
+              title={t("刷新")}
+              aria-label={t("刷新")}
+              className="h-9.5 w-9.5 rounded-xl bg-card/80"
+            >
+              <RefreshCw
+                className={cn("h-4 w-4", bucket.loading && "animate-spin")}
+              />
+            </Button>
           </div>
-
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={handleRefresh}
-            disabled={bucket.loading}
-            title={t("刷新")}
-            aria-label={t("刷新")}
-            className="h-9.5 w-9.5 rounded-xl bg-card/80"
-          >
-            <RefreshCw
-              className={cn("h-4 w-4", bucket.loading && "animate-spin")}
-            />
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={triggerUploadPicker}
-            className="h-9.5 rounded-xl px-4 gap-2 shadow-xs font-medium"
-          >
-            <Upload className="h-4 w-4" />
-            <span>{t("上传文件")}</span>
-          </Button>
-        </div>
+        )}
       </div>
     </header>
   );

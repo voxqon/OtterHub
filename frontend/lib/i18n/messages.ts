@@ -1,4 +1,9 @@
 export const english: Record<string, string> = {
+  文件列表: "Files",
+  文件类型: "File type",
+  全部类型: "All types",
+  原始文件名: "Original filename",
+  "文件名不能超过 {0} 个字符": "File names cannot exceed {0} characters",
   "API 调用说明": "API documentation",
   "API 密钥管理": "API keys",
   刷新状态: "Refresh status",

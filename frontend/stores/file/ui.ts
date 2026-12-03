@@ -5,6 +5,7 @@ import { ViewMode, SortType, SortOrder } from "@/lib/types";
 import { FileType } from "@shared/types";
 import { storeKey } from "..";
 import { useMemo } from "react";
+import { getFileTypeFromKey } from "@/lib/utils/file";
 
 interface FileUIState {
   viewMode: ViewMode;
@@ -38,7 +39,7 @@ interface FileUIState {
 
 export const useFileUIStore = create<FileUIState>()(
   persist(
-    (set, _get) => ({
+    (set) => ({
       viewMode: ViewMode.Grid,
       itemsPerPage: 20,
       currentPage: 0,
@@ -72,7 +73,10 @@ export const useFileUIStore = create<FileUIState>()(
 
       toggleSelection: (name, type) =>
         set((state) => {
-          const currentType = type ?? useFileDataStore.getState().activeType;
+          const activeType = useFileDataStore.getState().activeType;
+          const currentType =
+            type ??
+            (activeType === "all" ? getFileTypeFromKey(name) : activeType);
           const current = state.selectedKeys[currentType] || [];
           const isSelected = current.includes(name);
           return {
@@ -88,6 +92,7 @@ export const useFileUIStore = create<FileUIState>()(
       selectAll: (names, type) =>
         set((state) => {
           const currentType = type ?? useFileDataStore.getState().activeType;
+          if (currentType === "all") return state;
           const keys =
             names ??
             useFileDataStore
@@ -104,6 +109,7 @@ export const useFileUIStore = create<FileUIState>()(
       addSelection: (names, type) =>
         set((state) => {
           const currentType = type ?? useFileDataStore.getState().activeType;
+          if (currentType === "all") return state;
           const current = state.selectedKeys[currentType] || [];
           const newSet = new Set(current);
           names.forEach((name) => newSet.add(name));
@@ -118,6 +124,7 @@ export const useFileUIStore = create<FileUIState>()(
       removeSelection: (names, type) =>
         set((state) => {
           const currentType = type ?? useFileDataStore.getState().activeType;
+          if (currentType === "all") return state;
           const current = state.selectedKeys[currentType] || [];
           const toRemove = new Set(names);
           return {
@@ -131,6 +138,7 @@ export const useFileUIStore = create<FileUIState>()(
       clearSelection: (type) =>
         set((state) => {
           const currentType = type ?? useFileDataStore.getState().activeType;
+          if (currentType === "all") return state;
           return {
             selectedKeys: {
               ...state.selectedKeys,
@@ -160,8 +168,31 @@ export const useFileUIStore = create<FileUIState>()(
 export const useActiveSelectedKeys = () => {
   const activeType = useFileDataStore((s) => s.activeType);
   const selectedKeys = useFileUIStore((s) => s.selectedKeys);
-  return selectedKeys[activeType] || [];
+  return useMemo(
+    () =>
+      activeType === "all"
+        ? Object.entries(selectedKeys).flatMap(([type, keys]) =>
+            type === FileType.Trash ? [] : keys
+          )
+        : selectedKeys[activeType],
+    [activeType, selectedKeys]
+  );
 };
+
+export function setPageSelection(names: string[], selected: boolean) {
+  const groups = new Map<FileType, string[]>();
+  for (const name of names) {
+    const type = getFileTypeFromKey(name);
+    const group = groups.get(type) ?? [];
+    group.push(name);
+    groups.set(type, group);
+  }
+  const { addSelection, removeSelection } = useFileUIStore.getState();
+  for (const [type, group] of groups) {
+    if (selected) addSelection(group, type);
+    else removeSelection(group, type);
+  }
+}
 
 // ========== 跨类型批量操作 Hooks ==========
 

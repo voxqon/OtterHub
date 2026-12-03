@@ -35,7 +35,7 @@ export const useFileQueryStore = create<FileQueryState>()(
       sortOrder: SortOrder.Desc,
 
       setSearchQuery: (query) => set({ searchQuery: query }),
-      
+
       setFilterLiked: (liked) => set({ filterLiked: liked }),
 
       setFilterTags: (tags) => set({ filterTags: tags }),
@@ -50,12 +50,13 @@ export const useFileQueryStore = create<FileQueryState>()(
         set({ sortOrder: order });
       },
 
-      resetFilters: () => set({
-        filterLiked: false,
-        filterTags: [],
-        filterDateRange: {},
-        searchQuery: "",
-      }),
+      resetFilters: () =>
+        set({
+          filterLiked: false,
+          filterTags: [],
+          filterDateRange: {},
+          searchQuery: "",
+        }),
     }),
     {
       name: storeKey.FileQuery,
@@ -81,7 +82,14 @@ export const useAvailableTags = () => {
 };
 
 export const useFilteredFiles = () => {
-  const { searchQuery, sortType, sortOrder, filterLiked, filterTags, filterDateRange } = useFileQueryStore();
+  const {
+    searchQuery,
+    sortType,
+    sortOrder,
+    filterLiked,
+    filterTags,
+    filterDateRange,
+  } = useFileQueryStore();
   const items = useActiveItems();
 
   return useMemo(() => {
@@ -89,12 +97,18 @@ export const useFilteredFiles = () => {
 
     const filtered = items.filter((item) => {
       if (query) {
-        const name = item.metadata?.fileName?.toLowerCase() ?? item.name.toLowerCase();
-        const matchesName = name.includes(query) || (query.length >= 3 && item.name.toLowerCase().includes(query));
+        const name =
+          item.metadata?.fileName?.toLowerCase() ?? item.name.toLowerCase();
+        const matchesName =
+          name.includes(query) ||
+          item.metadata?.originalFileName?.toLowerCase().includes(query) ||
+          (query.length >= 3 && item.name.toLowerCase().includes(query));
         // 同时搜索图片描述与标签，保证检索能力与 metadata 增强保持一致。
         const desc = item.metadata?.desc?.toLowerCase() ?? "";
         const tagText = (item.metadata?.tags || []).join(" ").toLowerCase();
-        const matchesDesc = query.length >= 2 && (desc.includes(query) || tagText.includes(query));
+        const matchesDesc =
+          query.length >= 2 &&
+          (desc.includes(query) || tagText.includes(query));
         if (!matchesName && !matchesDesc) return false;
       }
       // 收藏过滤
@@ -103,13 +117,15 @@ export const useFilteredFiles = () => {
       // 标签过滤
       if (filterTags.length > 0) {
         const itemTags = item.metadata?.tags || [];
-        if (!filterTags.every(tag => itemTags.includes(tag))) return false;
+        if (!filterTags.every((tag) => itemTags.includes(tag))) return false;
       }
       // 日期筛选
       if (filterDateRange.start || filterDateRange.end) {
         const uploadedAt = item.metadata?.uploadedAt || 0;
-        if (filterDateRange.start && uploadedAt < filterDateRange.start) return false;
-        if (filterDateRange.end && uploadedAt > filterDateRange.end) return false;
+        if (filterDateRange.start && uploadedAt < filterDateRange.start)
+          return false;
+        if (filterDateRange.end && uploadedAt > filterDateRange.end)
+          return false;
       }
 
       return true;
@@ -119,8 +135,10 @@ export const useFilteredFiles = () => {
       let diff = 0;
       switch (sortType) {
         case SortType.Name: {
-          const nameA = a.metadata?.fileName?.toLowerCase() ?? a.name.toLowerCase();
-          const nameB = b.metadata?.fileName?.toLowerCase() ?? b.name.toLowerCase();
+          const nameA =
+            a.metadata?.fileName?.toLowerCase() ?? a.name.toLowerCase();
+          const nameB =
+            b.metadata?.fileName?.toLowerCase() ?? b.name.toLowerCase();
           diff = nameA.localeCompare(nameB);
           break;
         }
@@ -133,5 +151,13 @@ export const useFilteredFiles = () => {
       }
       return sortOrder === SortOrder.Asc ? diff : -diff;
     });
-  }, [items, searchQuery, sortType, sortOrder, filterLiked, filterTags, filterDateRange]);
+  }, [
+    items,
+    searchQuery,
+    sortType,
+    sortOrder,
+    filterLiked,
+    filterTags,
+    filterDateRange,
+  ]);
 };

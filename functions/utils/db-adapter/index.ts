@@ -27,6 +27,13 @@ export interface DBAdapter {
     chunkFile: File | Blob,
     waitUntil?: (promise: Promise<any>) => void
   ): Promise<{ chunkIndex: number; chunk?: UploadedChunk }>;
+  initChunkUpload(key: string, metadata: FileMetadata): Promise<void>;
+  getUploadParts(key: string, item: FileRecord): Promise<UploadedChunk[]>;
+  completeChunkUpload(
+    key: string,
+    item: FileRecord,
+    chunks: UploadedChunk[]
+  ): Promise<FileMetadata>;
 
   // 获取文件，永远返回Response
   get(key: string, req?: Request, item?: FileRecord): Promise<Response>;

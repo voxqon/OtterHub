@@ -90,7 +90,7 @@ OtterHub 是一个 **为个人使用场景定制** 的私人云盘方案：
 - **文件管理 API**：独立 Bearer 密钥及读取、写入、删除权限；分段上传最大 1000 MiB。首页页脚可打开 `/api-docs/` 调用说明和 `/api-keys/` 密钥页，支持获取、刷新状态、重置与撤销；见[文件 API 文档](docs/file-api.md)
 - **多语言**：支持简体中文、英文，默认跟随浏览器语言；可在登录页或常规设置中切换，选择保存在当前浏览器。
 
-> 默认上传文件可通过直链公开访问。需要私密存储时，请在设置中将 `private` 设为默认上传标签，或编辑文件标签。回收站记录过期只会清理 KV 索引；Telegram 原消息、未完成上传产生的存储对象，以及过期回收站对应的 R2 对象没有定时清理任务。
+> 默认上传文件可通过直链公开访问。需要私密存储时，请在设置中将 `private` 设为默认上传标签，或编辑文件标签。回收站记录过期会清理 KV 索引，后台不会定期清理其存储内容。需要同时清理内容时，请在回收站过期前手动永久删除。
 
 ---
 
@@ -223,7 +223,21 @@ curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getWebhookInfo"
 1. 在 Cloudflare Dashboard 创建 KV 命名空间 `oh_file_url`
 2. 将 `oh_file_url` 绑定到 Pages 项目，变量名也设为 `oh_file_url`
 
-### 4. （可选）绑定 Workers AI
+### 4. 绑定文件内容索引
+
+新上传文件的 MD5、SHA-256 和内容复用需要一个 D1 数据库。现有 KV 继续保存每次上传的文件记录，现有 R2 或 Telegram 继续保存文件内容。
+
+1. 为 Pages 的目标环境创建 D1 数据库，例如 `otterhub-content`。
+2. 在 Wrangler 配置中添加该数据库的名称、实际 ID 和绑定名 `FILE_CONTENT_DB`，并将 `migrations_dir` 指向仓库的 `migrations` 目录。可以参考 [`wrangler.content.local.jsonc`](wrangler.content.local.jsonc) 的结构。使用独立的生产和预览数据库。
+3. 在启用绑定前运行 `npx wrangler d1 migrations apply FILE_CONTENT_DB --remote --config <配置文件>`，然后在 Pages 项目中将数据库绑定为 `FILE_CONTENT_DB` 并重新部署。`npm run dev:backend` 会自动应用本地迁移，单独运行可用 `npm run db:migrate:local`。
+
+迁移只创建内容索引和引用表。已有文件、直链和分片继续沿用原记录下载，历史文件不回填哈希，也不自动合并。未绑定 D1 的旧部署继续使用原上传路径。绑定后请保留数据库及其引用，以便安全地永久删除新文件。
+
+网页、URL 和上传 API 对实际字节计算哈希，每次上传保留各自的名称和权限。索引还按存储后端区分内容。Telegram 改用 `sendDocument` 保存这些上传的原始字节。由 Telegram webhook 登记的频道文件已由 Telegram 保存，继续使用原导入流程。
+
+手动永久删除只清理最后一个引用的内容块。未完成上传和回收站过期仍沿用原来的清理策略。对于服务中断后停留在 `writing` 或 `deleting` 的索引项，先核对 `file_content_parts` 的引用和 R2 对象或 Telegram 消息，再修复索引。Telegram 上传结果未知时，服务不会盲目重发该内容。
+
+### 5. （可选）绑定 Workers AI
 
 如需启用图片自动分析功能：
 

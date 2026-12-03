@@ -146,6 +146,7 @@ export async function uploadFileWithProgress(
 ): Promise<string> {
   const form = new FormData();
   form.append("file", file);
+  form.append("fileName", file.name);
   form.append("nsfw", options.nsfw ? "true" : "false");
   form.append("tags", JSON.stringify(options.tags ?? []));
 
@@ -265,18 +266,18 @@ export async function getFileList(
  * 获取文件预览/下载 URL
  */
 export function getFileUrl(key: string): string {
-  return `${API_URL}/file/${key}`;
+  return `${API_URL}/file/${encodeURIComponent(key)}`;
 }
 
 export function getFileDownloadUrl(key: string): string {
-  return `${API_URL}/file/${key}/download`;
+  return `${API_URL}/file/${encodeURIComponent(key)}/download`;
 }
 
 /**
  * 获取回收站文件 URL
  */
 export function getTrashFileUrl(key: string): string {
-  return `${API_URL}/trash/${key}`;
+  return `${API_URL}/trash/${encodeURIComponent(key)}`;
 }
 
 /**

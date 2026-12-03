@@ -8,11 +8,13 @@ import {
   useFileDataStore,
   useFileQueryStore,
   useFileUIStore,
+  setPageSelection,
 } from "@/stores/file";
 import { FileCard } from "@/components/file-card";
 import { ViewModeToggle } from "@/components/ViewModeToggle";
 import { SortTypeDropdown } from "@/components/SortTypeDropdown";
 import { FilterDropdown } from "@/components/FilterDropdown";
+import { FileTypeDropdown } from "@/components/FileTypeDropdown";
 import { Pagination } from "@/components/Pagination";
 import { ViewMode } from "@/lib/types";
 import { TAG_CONFIG, formatDate } from "@/lib/utils";
@@ -118,10 +120,7 @@ export function FileGallery() {
     setItemsPerPage,
     currentPage,
     setCurrentPage,
-    addSelection,
-    removeSelection,
   } = useFileUIStore();
-  const activeType = useFileDataStore((s) => s.activeType);
   const { fetchNextPage } = useFileDataStore();
   const {
     searchQuery,
@@ -180,12 +179,10 @@ export function FileGallery() {
     Boolean(filterDateRange.start || filterDateRange.end);
 
   const togglePageSelection = () => {
-    const names = currentFiles.map((f) => f.name);
-    if (isPageAllSelected) {
-      removeSelection(names, activeType);
-    } else {
-      addSelection(names, activeType);
-    }
+    setPageSelection(
+      currentFiles.map((file) => file.name),
+      !isPageAllSelected
+    );
   };
 
   const isInitialLoading =
@@ -193,7 +190,7 @@ export function FileGallery() {
   const isInitialError =
     bucket.error && bucket.items.length === 0 && !bucket.loading;
   const isFilteredEmpty =
-    bucket.items.length > 0 && files.length === 0 && !bucket.loading;
+    bucket.initialized && files.length === 0 && !bucket.loading;
 
   return (
     <PhotoProvider
@@ -259,6 +256,7 @@ export function FileGallery() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <FileTypeDropdown />
             <FilterDropdown />
             <SortTypeDropdown />
             <ViewModeToggle />

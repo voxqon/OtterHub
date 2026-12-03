@@ -17,13 +17,7 @@ import { DBAdapterFactory } from "@utils/db-adapter";
 import { buildKeyId, getFileExt, getUniqueFileId } from "@utils/file";
 import { readFileApiFormData, readFileApiJson } from "@utils/file-api-body";
 import { uploadRateLimitResponse } from "@utils/upload-error";
-import {
-  finalizeUpload,
-  getStoredChunks,
-  signChunkReceipt,
-  verifyChunkReceipt,
-} from "@utils/chunk-upload";
-import { TEMP_CHUNK_TTL } from "../types";
+import { signChunkReceipt, verifyChunkReceipt } from "@utils/chunk-upload";
 import type { Env } from "../types/hono";
 import { fail, ok } from "@utils/response";
 
@@ -99,10 +93,7 @@ fileApiUploadRoutes.post("/chunk/init", async (c) => {
     desc,
     chunkInfo: { total: totalChunks, uploadedIndices: [] },
   };
-  await c.env.oh_file_url.put(key, "", {
-    metadata,
-    expirationTtl: TEMP_CHUNK_TTL,
-  });
+  await DBAdapterFactory.getAdapter(c.env).initChunkUpload(key, metadata);
   return ok(c, key);
 });
 
@@ -148,7 +139,11 @@ fileApiUploadRoutes.post("/chunk", async (c) => {
     if (limited) return limited;
     const message = error instanceof Error ? error.message : "";
     if (message === "File not found") return fail(c, "Upload not found", 404);
-    if (/^(Not a chunked file|Invalid chunk index or size)$/.test(message))
+    if (
+      /^(Not a chunked file|Invalid chunk index or size|Chunk content does not match the stored chunk)$/.test(
+        message
+      )
+    )
       return fail(c, message, 400);
     console.error("File API chunk storage failed:", error);
     return fail(c, "Failed to upload chunk", 503);
@@ -165,11 +160,12 @@ fileApiUploadRoutes.get("/chunk/progress", async (c) => {
   if (!item.metadata.chunkInfo) return fail(c, "Not a chunked file", 400);
   try {
     c.header("Cache-Control", "private, no-store");
-    const chunks = await getStoredChunks(kv, key, item.value, item.metadata);
+    const db = DBAdapterFactory.getAdapter(c.env);
+    const chunks = await db.getUploadParts(key, item);
     const uploadedIndices = chunks.map((chunk) => chunk.idx);
     const total = item.metadata.chunkInfo.total;
     const complete = total > 0 && chunks.length === total;
-    if (complete) await finalizeUpload(kv, key, item, chunks);
+    if (complete) await db.completeChunkUpload(key, item, chunks);
     const receipts = await Promise.all(
       chunks.map((chunk) => signChunkReceipt(key, chunk, c.env.JWT_SECRET))
     );
@@ -181,6 +177,8 @@ fileApiUploadRoutes.get("/chunk/progress", async (c) => {
       receipts,
     });
   } catch (error) {
+    const failed = uploadRateLimitResponse(c, error);
+    if (failed) return failed;
     console.error("File API chunk progress failed:", error);
     return fail(c, "Failed to read upload progress", 503);
   }
@@ -205,14 +203,19 @@ fileApiUploadRoutes.post("/chunk/complete", async (c) => {
     return fail(c, "Invalid or expired chunk receipt", 400);
   }
   try {
-    const metadata = await finalizeUpload(c.env.oh_file_url, key, item, chunks);
+    const metadata = await DBAdapterFactory.getAdapter(
+      c.env
+    ).completeChunkUpload(key, item, chunks);
     const {
       telegramMessages: _messages,
       thumbUrl: _thumb,
+      contentStorage: _storage,
       ...visible
     } = metadata;
     return ok(c, visible);
   } catch (error) {
+    const failed = uploadRateLimitResponse(c, error);
+    if (failed) return failed;
     const message = error instanceof Error ? error.message : "";
     if (
       /^(Incomplete upload|Invalid chunk manifest|Not a chunked file)$/.test(

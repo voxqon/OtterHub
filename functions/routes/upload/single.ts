@@ -17,7 +17,19 @@ singleUploadRoutes.post("/", async (c) => {
       return fail(c, "No file uploaded", 400);
     }
 
-    const fileName = uploadFile.name.substring(0, MAX_FILENAME_LENGTH);
+    const originalName = formData.get("fileName");
+    const fileName =
+      typeof originalName === "string" ? originalName : uploadFile.name;
+    if (
+      !fileName ||
+      fileName.length > MAX_FILENAME_LENGTH ||
+      /[/\\\x00-\x1f\x7f]/.test(fileName)
+    )
+      return fail(
+        c,
+        `Invalid file name (maximum ${MAX_FILENAME_LENGTH} characters, no path separators)`,
+        400
+      );
     const fileSize = uploadFile.size;
     const isNsfw = formData.get("nsfw") === "true";
     const rawTags = formData.get("tags");

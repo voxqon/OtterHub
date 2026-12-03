@@ -40,6 +40,7 @@ import {
   useSelectedStats,
   clearAllSelection,
   removeSelectionFromAllTypes,
+  setPageSelection,
 } from "@/stores/file";
 import {
   getFileDownloadUrl,
@@ -99,17 +100,11 @@ const typeNames: Record<FileType, string> = {
 
 export function BatchOperationsBar() {
   useLocale();
-  const { activeType, updateFileMetadata, moveToTrashLocal, deleteFilesLocal } =
+  const { updateFileMetadata, moveToTrashLocal, deleteFilesLocal } =
     useFileDataStore();
 
-  const {
-    clearSelection,
-    addSelection,
-    removeSelection,
-    viewMode,
-    currentPage,
-    itemsPerPage,
-  } = useFileUIStore();
+  const { clearSelection, viewMode, currentPage, itemsPerPage } =
+    useFileUIStore();
 
   // ===== 跨类型选中管理 =====
   const activeSelectedKeys = useActiveSelectedKeys();
@@ -624,12 +619,10 @@ export function BatchOperationsBar() {
               >
                 <DropdownMenuItem
                   onClick={() => {
-                    const names = currentFiles.map((i) => i.name);
-                    if (isAllSelected) {
-                      removeSelection(names, activeType);
-                    } else {
-                      addSelection(names, activeType);
-                    }
+                    setPageSelection(
+                      currentFiles.map((file) => file.name),
+                      !isAllSelected
+                    );
                   }}
                   className="cursor-pointer"
                 >

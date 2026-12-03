@@ -1,6 +1,13 @@
 "use client";
 
-import { ImageIcon, Music, Video, FileText, ChevronDown } from "lucide-react";
+import {
+  ImageIcon,
+  Music,
+  Video,
+  FileText,
+  ChevronDown,
+  Files,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,11 +20,15 @@ import { FileType } from "@shared/types";
 import { t, useLocale } from "@/lib/i18n";
 
 const fileTypes = [
+  { id: "all", label: "全部类型", icon: Files },
   { id: FileType.Image, label: "图片", icon: ImageIcon },
   { id: FileType.Audio, label: "音频", icon: Music },
   { id: FileType.Video, label: "视频", icon: Video },
   { id: FileType.Document, label: "文档", icon: FileText },
-];
+] as const;
+
+export const fileTypeLabel = (type: FileType) =>
+  fileTypes.find((item) => item.id === type)?.label ?? "文档";
 
 export function FileTypeDropdown() {
   useLocale();
@@ -32,6 +43,7 @@ export function FileTypeDropdown() {
         <Button
           variant="ghost"
           size="sm"
+          aria-label={t("文件类型")}
           className="h-9 px-2.5 rounded-xl gap-1.5 font-semibold text-foreground hover:bg-muted data-[state=open]:bg-muted"
         >
           {currentType?.icon && (

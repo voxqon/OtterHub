@@ -1,6 +1,8 @@
 import type { DBAdapter, FileRecord } from ".";
 import {
   FileMetadata,
+  FileType,
+  MAX_FILE_SIZE,
   MAX_CHUNK_SIZE,
   TRASH_EXPIRATION_TTL,
   UploadedChunk,
@@ -9,22 +11,44 @@ import {
   trashPrefix,
 } from "@shared/types";
 import { extractKeyFromTrash } from "./shared-utils";
-import { getUniqueFileId } from "../file";
+import {
+  buildKeyId,
+  getContentTypeByExt,
+  getFileExt,
+  getFileTypeByMimeOrExt,
+  getUniqueFileId,
+} from "../file";
 import { TEMP_CHUNK_TTL } from "../../types";
 import {
   chunkReceiptKey,
   finalizeUpload,
   getStoredChunks,
+  saveCompletedUpload,
+  validateUploadParts,
 } from "../chunk-upload";
+import { ContentIndex, type ContentStorage } from "../content-index";
+import {
+  ContentUploadError,
+  contentHasher,
+  hashStream,
+  readUploadParts,
+  type ContentHashes,
+} from "../content-digests";
+import { createChunkStream } from "./chunk-stream";
+import { getExtByMime } from "@shared/utils/file";
 
 export abstract class BaseAdapter implements DBAdapter {
   protected env: any;
   protected kvName: string;
+  protected readonly storage: ContentStorage = "r2";
+  protected readonly contentIndex?: ContentIndex;
   private pendingChunks = new Map<string, Promise<UploadedChunk>>();
 
   constructor(env: any, kvName: string) {
     this.env = env;
     this.kvName = kvName;
+    if (env.FILE_CONTENT_DB)
+      this.contentIndex = new ContentIndex(env.FILE_CONTENT_DB);
   }
 
   abstract uploadFile(
@@ -49,6 +73,211 @@ export abstract class BaseAdapter implements DBAdapter {
     key: string,
     waitUntil?: (promise: Promise<unknown>) => void
   ): Promise<{ isDeleted: boolean }>;
+
+  protected async storeContentPart(
+    key: string,
+    index: number,
+    file: Blob,
+    fileName: string,
+    knownHashes?: ContentHashes
+  ): Promise<UploadedChunk> {
+    const hashes = knownHashes ?? (await hashStream(file.stream()));
+    return this.contentIndex!.storePart(
+      key,
+      index,
+      this.storage,
+      hashes,
+      async (id) => {
+        const stored = await this.uploadToTarget(
+          file,
+          key,
+          index,
+          fileName,
+          id
+        );
+        return typeof stored === "string"
+          ? { file_id: stored, size: file.size }
+          : {
+              file_id: stored.chunkId,
+              size: file.size,
+              thumbUrl: stored.thumbUrl,
+              telegramMessage: stored.telegramMessage,
+            };
+      }
+    );
+  }
+
+  protected abstract openContentPart(
+    id: string
+  ): Promise<ReadableStream<Uint8Array>>;
+  protected abstract verifyContentPart(part: UploadedChunk): Promise<void>;
+  protected abstract removeContentParts(
+    parts: Omit<UploadedChunk, "idx">[]
+  ): Promise<string[]>;
+
+  protected async uploadIndexed(
+    source: Blob | ReadableStream<Uint8Array>,
+    metadata: FileMetadata,
+    mimeType?: string
+  ) {
+    const ext =
+      getFileExt(metadata.fileName) ||
+      getExtByMime(mimeType).replace(/^\./, "");
+    const type = getFileTypeByMimeOrExt(
+      mimeType || getContentTypeByExt(ext),
+      ext
+    );
+    const key = buildKeyId(type, getUniqueFileId(), ext);
+    const index = this.contentIndex!;
+    await index.start(key);
+    let publishing = false;
+    try {
+      const parts: UploadedChunk[] = [];
+      let size = 0;
+      let hashes;
+      if (source instanceof Blob && source.size <= MAX_CHUNK_SIZE) {
+        hashes = await hashStream(source.stream());
+        const part = await this.storeContentPart(
+          key,
+          0,
+          source,
+          metadata.fileName,
+          hashes
+        );
+        await this.verifyContentPart(part);
+        parts.push(part);
+        size = source.size;
+      } else {
+        const hasher = contentHasher();
+        try {
+          for await (const bytes of readUploadParts(
+            source instanceof Blob ? source.stream() : source
+          )) {
+            size += bytes.byteLength;
+            if (size > MAX_FILE_SIZE)
+              throw new ContentUploadError("File exceeds 1000 MiB", 413);
+            await hasher.write(bytes);
+            const blob = new Blob([bytes], { type: mimeType });
+            const part = await this.storeContentPart(
+              key,
+              parts.length,
+              blob,
+              metadata.fileName
+            );
+            await this.verifyContentPart(part);
+            parts.push(part);
+          }
+          hashes = await hasher.finish();
+        } catch (error) {
+          await hasher.abort();
+          throw error;
+        }
+        if (!parts.length) {
+          const part = await this.storeContentPart(
+            key,
+            0,
+            new Blob(),
+            metadata.fileName,
+            hashes
+          );
+          await this.verifyContentPart(part);
+          parts.push(part);
+        }
+      }
+      Object.assign(metadata, hashes, {
+        fileSize: size,
+        fileType: type,
+        contentStorage: this.storage,
+        ...(parts.length > 1 && {
+          chunkInfo: { total: parts.length, uploadedIndices: [] },
+        }),
+      });
+      await index.complete(key, hashes, parts.length);
+      // If KV's write outcome is uncertain, keep the parts pinned so any
+      // published entry remains downloadable.
+      publishing = true;
+      Object.assign(
+        metadata,
+        await saveCompletedUpload(this.env[this.kvName], key, metadata, parts)
+      );
+      return { key };
+    } catch (error) {
+      if (!publishing)
+        await index
+          .remove(key, (parts) => this.removeContentParts(parts))
+          .catch((cleanupError) =>
+            console.error("Failed to release upload parts", cleanupError)
+          );
+      throw error;
+    }
+  }
+
+  async initChunkUpload(key: string, metadata: FileMetadata) {
+    if (this.contentIndex) {
+      metadata.fileType = key.split(":")[0] as FileType;
+      metadata.contentStorage = this.storage;
+      await this.contentIndex.start(key);
+    }
+    await this.env[this.kvName].put(key, "", {
+      metadata,
+      expirationTtl: TEMP_CHUNK_TTL,
+    });
+  }
+
+  async getUploadParts(key: string, item: FileRecord) {
+    if (item.metadata.contentStorage)
+      return this.requireContentIndex().parts(key);
+    return getStoredChunks(
+      this.env[this.kvName],
+      key,
+      item.value,
+      item.metadata
+    );
+  }
+
+  async completeChunkUpload(
+    key: string,
+    item: FileRecord,
+    receipts: UploadedChunk[]
+  ) {
+    const { metadata } = item;
+    const kv = this.env[this.kvName];
+    if (!metadata.contentStorage)
+      return finalizeUpload(kv, key, item, receipts);
+    const index = this.requireContentIndex();
+    const parts = await index.parts(key);
+    validateUploadParts(metadata, parts);
+    for (const receipt of receipts) {
+      if (
+        parts[receipt.idx]?.file_id !== receipt.file_id ||
+        parts[receipt.idx]?.size !== receipt.size
+      )
+        throw new Error("Invalid chunk manifest");
+    }
+    if (metadata.md5 && metadata.sha256) return metadata;
+    const hashes = await hashStream(
+      createChunkStream(parts, 0, metadata.fileSize - 1, (part) =>
+        this.openContentPart(part.file_id)
+      )
+    );
+    await index.complete(key, hashes, parts.length);
+    return saveCompletedUpload(kv, key, { ...metadata, ...hashes }, parts);
+  }
+
+  protected requireContentIndex() {
+    if (!this.contentIndex)
+      throw new ContentUploadError("File content index is unavailable");
+    return this.contentIndex;
+  }
+
+  protected async deleteIndexed(key: string) {
+    const index = this.requireContentIndex();
+    await this.env[this.kvName].delete(key);
+    await index.remove(extractKeyFromTrash(key), (parts) =>
+      this.removeContentParts(parts)
+    );
+    return { isDeleted: true };
+  }
 
   async moveToTrash(key: string): Promise<void> {
     if (key.startsWith(trashPrefix))
@@ -78,7 +307,8 @@ export abstract class BaseAdapter implements DBAdapter {
     chunkFile: File | Blob | Uint8Array,
     parentKey: string,
     chunkIndex: number,
-    fileName?: string
+    fileName?: string,
+    contentId?: string
   ): Promise<
     | string
     | {
@@ -116,6 +346,22 @@ export abstract class BaseAdapter implements DBAdapter {
       chunkFile.size !== expectedSize
     ) {
       throw new Error("Invalid chunk index or size");
+    }
+
+    if (metadata.contentStorage) {
+      const chunk = await this.storeContentPart(
+        key,
+        chunkIndex,
+        chunkFile,
+        metadata.fileName
+      );
+      await this.verifyContentPart(chunk);
+      if (waitUntil && !metadata.sha256) {
+        const parts = await this.getUploadParts(key, item);
+        if (parts.length === metadata.chunkInfo.total)
+          await this.completeChunkUpload(key, item, parts);
+      }
+      return { chunkIndex, chunk };
     }
 
     const completed = (

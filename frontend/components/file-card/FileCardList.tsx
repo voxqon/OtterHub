@@ -19,6 +19,7 @@ import { FileItem, FileType } from "@shared/types";
 import { cn, formatFileSize, formatTime } from "@/lib/utils";
 import { useFileCardActions } from "./hooks";
 import { FileEditDialog } from "./FileEditDialog";
+import { fileTypeLabel } from "@/components/FileTypeDropdown";
 import { ShareDialog } from "../file/share-dialog";
 
 interface FileCardListProps {
@@ -117,7 +118,19 @@ export function FileCardList({ file, actions }: FileCardListProps) {
               </span>
             )}
           </div>
+          {file.metadata.originalFileName && (
+            <p
+              className={cn(
+                "text-[11px] text-muted-foreground truncate",
+                blur && "blur-xs select-none"
+              )}
+            >
+              {t("原始文件名")} · {file.metadata.originalFileName}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground leading-none font-mono tabular-nums">
+            <span>{t(fileTypeLabel(fileType))}</span>
+            <span className="opacity-40">•</span>
             <span className="shrink-0">
               {formatFileSize(file.metadata?.fileSize || 0)}
             </span>

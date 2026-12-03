@@ -120,7 +120,7 @@ app.post(
       if (file?.metadata) {
         files.push({
           key,
-          name: file.metadata.fileName,
+          name: file.metadata.originalFileName ?? file.metadata.fileName,
           size: file.metadata.fileSize,
           mimeType: getFileTypeByName(file.metadata.fileName),
         });

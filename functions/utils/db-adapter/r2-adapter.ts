@@ -9,7 +9,13 @@ import {
   getContentTypeByExt,
   getFileTypeByMimeOrExt,
 } from "../file";
-import { Chunk, FileMetadata, MAX_CHUNK_NUM } from "@shared/types";
+import {
+  Chunk,
+  FileMetadata,
+  MAX_CHUNK_NUM,
+  type UploadedChunk,
+} from "@shared/types";
+import { ContentUploadError } from "../content-digests";
 import {
   extractKeyFromTrash,
   parseRangeHeader,
@@ -31,6 +37,11 @@ export class R2Adapter extends BaseAdapter {
     file: File | Blob | Uint8Array,
     metadata: FileMetadata
   ): Promise<{ key: string }> {
+    if (this.contentIndex) {
+      const blob =
+        file instanceof Blob ? file : new Blob([Uint8Array.from(file)]);
+      return this.uploadIndexed(blob, metadata, blob.type);
+    }
     const fileId = getUniqueFileId();
     const fileName = metadata.fileName;
     const fileExtension = (fileName.split(".").pop() ?? "").toLowerCase();
@@ -62,6 +73,8 @@ export class R2Adapter extends BaseAdapter {
     waitUntil?: (p: Promise<any>) => void,
     mimeType?: string
   ): Promise<{ key: string }> {
+    if (this.contentIndex)
+      return this.uploadIndexed(stream, metadata, mimeType);
     const fileId = getUniqueFileId();
     const fileName = metadata.fileName;
     const fileExtension = (fileName.split(".").pop() ?? "").toLowerCase();
@@ -95,10 +108,13 @@ export class R2Adapter extends BaseAdapter {
     chunkFile: File | Blob | Uint8Array,
     parentKey: string,
     chunkIndex: number,
-    fileName?: string
+    _fileName?: string,
+    contentId?: string
   ): Promise<string> {
     const bucket = this.env[this.bucketName];
-    const chunkId = this.getTempChunkId(parentKey, chunkIndex);
+    const chunkId = contentId
+      ? `content/${contentId}`
+      : this.getTempChunkId(parentKey, chunkIndex);
 
     const stored = await bucket.put(chunkId, chunkFile, {
       // A stale KV receipt or a lost KV write must not overwrite a chunk
@@ -124,11 +140,31 @@ export class R2Adapter extends BaseAdapter {
   }
 
   async get(key: string, req?: Request, item?: FileRecord): Promise<Response> {
-    const { fileId, isChunk } = getFileIdFromKey(key);
-    if (isChunk) {
+    item ??= (await this.getFileMetadataWithValue(key)) ?? undefined;
+    const { isChunk } = getFileIdFromKey(key);
+    if (isChunk || item?.metadata.chunkInfo) {
       return await this.getMergedFile(key, req, item);
     }
     return await this.getSingleFile(key, req, item);
+  }
+
+  protected async openContentPart(id: string) {
+    const object = await this.env[this.bucketName].get(id);
+    if (!object?.body)
+      throw new ContentUploadError("Stored file content is unavailable");
+    return object.body;
+  }
+
+  protected async verifyContentPart(part: UploadedChunk) {
+    const object = await this.env[this.bucketName].head(part.file_id);
+    if (object?.size !== part.size)
+      throw new ContentUploadError("Stored file content is unavailable");
+  }
+
+  protected async removeContentParts(parts: Omit<UploadedChunk, "idx">[]) {
+    const keys = parts.map((part) => part.file_id);
+    await this.env[this.bucketName].delete(keys);
+    return keys;
   }
 
   private async getSingleFile(
@@ -137,7 +173,11 @@ export class R2Adapter extends BaseAdapter {
     existingItem?: FileRecord
   ): Promise<Response> {
     try {
-      const r2Key = extractKeyFromTrash(key);
+      const pointer =
+        existingItem?.metadata.contentStorage && existingItem.value
+          ? (JSON.parse(existingItem.value) as Chunk[])[0]?.file_id
+          : undefined;
+      const r2Key = pointer ?? extractKeyFromTrash(key);
       let range = req?.headers.get("Range");
       let object = await this.env[this.bucketName].get(
         r2Key,
@@ -160,7 +200,7 @@ export class R2Adapter extends BaseAdapter {
       headers.set("Accept-Ranges", "bytes");
 
       // 覆盖 Content-Type 为标准的（带 charset）
-      const ext = r2Key.substring(r2Key.lastIndexOf(".") + 1);
+      const ext = key.substring(key.lastIndexOf(".") + 1);
       headers.set("Content-Type", getContentTypeByExt(ext));
 
       const size = object.size;
@@ -257,6 +297,26 @@ export class R2Adapter extends BaseAdapter {
           headers: { "Content-Range": `bytes */${totalSize}` },
         });
       }
+      if (metadata.contentStorage) {
+        const from = rangeResult?.start ?? 0;
+        const to = rangeResult?.end ?? totalSize - 1;
+        let offset = 0;
+        const touched = sortedChunks.filter((chunk) => {
+          const start = offset;
+          offset += chunk.size;
+          return start <= to && offset > from;
+        });
+        try {
+          for (let i = 0; i < touched.length; i += 6)
+            await Promise.all(
+              touched
+                .slice(i, i + 6)
+                .map((chunk) => this.verifyContentPart(chunk))
+            );
+        } catch {
+          return failResponse("Stored file content is unavailable", 404);
+        }
+      }
       if (rangeResult) {
         const { start, end } = rangeResult;
 
@@ -311,6 +371,7 @@ export class R2Adapter extends BaseAdapter {
   async delete(key: string): Promise<{ isDeleted: boolean }> {
     try {
       const item = await this.getFileMetadataWithValue(key);
+      if (item?.metadata.contentStorage) return await this.deleteIndexed(key);
       let chunks: Chunk[] = [];
       if (item?.value) {
         try {

@@ -53,15 +53,19 @@ function checkpoint(
 
 export async function fileFingerprint(file: File) {
   if (!globalThis.crypto?.subtle) return undefined;
-  const block = 64 * 1024;
-  const offsets = [
-    0,
-    Math.floor(Math.max(0, file.size - block) / 2),
-    Math.max(0, file.size - block),
-  ];
+  // Resume only when every byte is the same, even if a file was edited without
+  // changing its name, size or modification time. The server computes the
+  // actual whole-file hashes independently.
+  const digests: ArrayBuffer[] = [];
+  for (let offset = 0; offset < file.size; offset += MAX_CHUNK_SIZE) {
+    const part = await file
+      .slice(offset, offset + MAX_CHUNK_SIZE)
+      .arrayBuffer();
+    digests.push(await crypto.subtle.digest("SHA-256", part));
+  }
   const data = await new Blob([
     JSON.stringify([file.name, file.size, file.lastModified]),
-    ...offsets.map((offset) => file.slice(offset, offset + block)),
+    ...digests,
   ]).arrayBuffer();
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
   return Array.from(hash, (value) => value.toString(16).padStart(2, "0")).join(

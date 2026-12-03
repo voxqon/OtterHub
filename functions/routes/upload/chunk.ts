@@ -13,17 +13,11 @@ import {
 } from "@shared/types";
 import { DBAdapterFactory } from "@utils/db-adapter";
 import { getUniqueFileId, buildKeyId, getFileExt } from "@utils/file";
-import { TEMP_CHUNK_TTL } from "types";
 import type { Env } from "../../types/hono";
 import { fail, ok } from "@utils/response";
 import { normalizeUploadTags } from "@utils/upload-tags";
 import { uploadRateLimitResponse } from "@utils/upload-error";
-import {
-  finalizeUpload,
-  getStoredChunks,
-  signChunkReceipt,
-  verifyChunkReceipt,
-} from "@utils/chunk-upload";
+import { signChunkReceipt, verifyChunkReceipt } from "@utils/chunk-upload";
 
 export const chunkUploadRoutes = new Hono<{ Bindings: Env }>();
 
@@ -76,8 +70,7 @@ chunkUploadRoutes.post(
       },
     };
 
-    const kv = c.env.oh_file_url;
-    await kv.put(key, "", { metadata, expirationTtl: TEMP_CHUNK_TTL });
+    await DBAdapterFactory.getAdapter(c.env).initChunkUpload(key, metadata);
 
     return ok(c, key);
   }
@@ -105,18 +98,21 @@ chunkUploadRoutes.get(
       }
 
       c.header("Cache-Control", "private, no-store");
-      const chunks = await getStoredChunks(kv, key, value, metadata);
+      const db = DBAdapterFactory.getAdapter(c.env);
+      const chunks = await db.getUploadParts(key, { value, metadata });
       const uploadedIndices = chunks.map((chunk) => chunk.idx);
       const total = metadata.chunkInfo.total || 0;
       const uploaded = uploadedIndices.length;
       const complete = total > 0 && uploaded === total;
-      if (complete) await finalizeUpload(kv, key, item, chunks);
+      if (complete) await db.completeChunkUpload(key, item, chunks);
       const receipts = await Promise.all(
         chunks.map((chunk) => signChunkReceipt(key, chunk, c.env.JWT_SECRET))
       );
 
       return ok(c, { uploadedIndices, uploaded, total, complete, receipts });
     } catch (error: any) {
+      const failed = uploadRateLimitResponse(c, error);
+      if (failed) return failed;
       console.error(`Get chunk progress error: ${error.message}`);
       return fail(c, "Failed to read upload progress", 503);
     }
@@ -148,14 +144,13 @@ chunkUploadRoutes.post(
       return fail(c, "Invalid or expired chunk receipt", 400);
     }
     try {
-      const metadata = await finalizeUpload(
-        c.env.oh_file_url,
-        key,
-        item,
-        chunks
-      );
+      const metadata = await DBAdapterFactory.getAdapter(
+        c.env
+      ).completeChunkUpload(key, item, chunks);
       return ok(c, metadata);
     } catch (error: any) {
+      const failed = uploadRateLimitResponse(c, error);
+      if (failed) return failed;
       const invalid =
         error.message === "Incomplete upload" ||
         error.message === "Invalid chunk manifest" ||
@@ -221,7 +216,7 @@ chunkUploadRoutes.post("/chunk", async (c) => {
       return fail(c, "Upload not found", 404);
     }
     const invalid =
-      /^(File not found|Not a chunked file|Invalid chunk index or size)$/.test(
+      /^(File not found|Not a chunked file|Invalid chunk index or size|Chunk content does not match the stored chunk)$/.test(
         error.message
       );
     return fail(

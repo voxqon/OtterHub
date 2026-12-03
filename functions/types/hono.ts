@@ -17,6 +17,18 @@ export interface R2Bucket {
   delete(key: string | string[]): Promise<void>;
 }
 
+export interface ContentStatement {
+  bind(...values: (string | number)[]): ContentStatement;
+  first<T>(): Promise<T | null>;
+  all<T>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+
+export interface ContentDatabase {
+  prepare(sql: string): ContentStatement;
+  batch<T>(statements: ContentStatement[]): Promise<{ results: T[] }[]>;
+}
+
 /** Cloudflare Workers AI binding（在 Pages Functions Bindings 面板中配置，变量名为 AI） */
 export interface WorkersAI {
   run(model: string, inputs: Record<string, any>): Promise<any>;
@@ -25,6 +37,7 @@ export interface WorkersAI {
 export type Env = {
   oh_file_url: KVNamespace;
   oh_file_r2?: R2Bucket;
+  FILE_CONTENT_DB?: ContentDatabase;
   /** JWT 签名密钥，必填；缺失时登录与鉴权将拒绝服务，避免回退到弱密钥 */
   JWT_SECRET: string;
   PASSWORD?: string;

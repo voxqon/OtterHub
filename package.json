@@ -13,11 +13,12 @@
   "scripts": {
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\" ",
     "dev:frontend": "npm run dev --prefix frontend",
-    "dev:backend": "npx wrangler pages dev frontend/out --kv \"oh_file_url\" --r2 \"oh_file_r2\" --binding PASSWORD=123456 --binding JWT_SECRET=dev-jwt-secret-123456 --binding API_TOKEN=123456 --ip 0.0.0.0 --port 8788 --persist-to ./data",
+    "db:migrate:local": "wrangler d1 migrations apply FILE_CONTENT_DB --local --config wrangler.content.local.jsonc --persist-to ./data",
+    "dev:backend": "npm run db:migrate:local && wrangler pages dev frontend/out --kv oh_file_url --r2 oh_file_r2 --d1 FILE_CONTENT_DB=5eb7a84f-b8a5-4ea9-82b4-55b2c14ac740 --binding PASSWORD=123456 --binding JWT_SECRET=dev-jwt-secret-123456 --binding API_TOKEN=123456 --ip 0.0.0.0 --port 8788 --persist-to ./data",
     "build": "npm run build --prefix frontend",
     "lint": "npm run lint --prefix frontend",
     "typecheck": "npm run typecheck --prefix frontend",
-    "test": "mocha test/optimization.test.js test/public-api.test.js test/file-api.test.js test/i18n.test.js --timeout 15000",
+    "test": "mocha test/optimization.test.js test/public-api.test.js test/file-api.test.js test/i18n.test.js test/file-library.test.js --timeout 15000",
     "test:optimization": "mocha test/optimization.test.js --timeout 15000",
     "ci-test": "concurrently -k -s first \"npm run dev:backend\" \"wait-on http://localhost:8788 && mocha --exit\"",
     "prepare": "husky"

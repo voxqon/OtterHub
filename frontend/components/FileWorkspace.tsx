@@ -1,13 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { FileUploadZone } from "@/components/FileUploadZone";
-import { FileGallery } from "@/components/FileGallery";
 import { BatchOperationsBar } from "@/components/batch-operations/BatchOperationsBar";
-import { EmptyState } from "@/components/EmptyState";
 import {
-  useActiveItems,
-  useActiveBucket,
   useFileDataStore,
   useFileUIStore,
   useHasAnySelection,
@@ -19,9 +16,10 @@ import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { TrashSheet } from "@/components/trash/TrashSheet";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 
-export default function OtterHubPage() {
-  const activeItems = useActiveItems();
-  const bucket = useActiveBucket();
+export function FileWorkspace({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const page = pathname === "/" ? "files" : "upload";
+  const isFilesPage = page === "files";
   const hasAnySelection = useHasAnySelection();
 
   const { fetchNextPage, refreshActiveBucket } = useFileDataStore();
@@ -33,20 +31,19 @@ export default function OtterHubPage() {
   const isListOrGrid = [ViewMode.Grid, ViewMode.List].includes(viewMode);
   const showBatchBar = hasAnySelection && isListOrGrid;
 
-  const isEmpty =
-    activeItems.length === 0 &&
-    bucket.initialized &&
-    !bucket.loading &&
-    !bucket.error &&
-    !bucket.hasMore;
-
   useEffect(() => {
-    fetchNextPage().catch((error) => {
+    if (!isFilesPage) return;
+    const { activeType, buckets } = useFileDataStore.getState();
+    const load = buckets[activeType].initialized
+      ? refreshActiveBucket
+      : fetchNextPage;
+    load().catch((error) => {
       console.error("[OtterHubPage] fetch files failed:", error);
     });
-  }, [fetchNextPage]);
+  }, [fetchNextPage, isFilesPage, refreshActiveBucket]);
 
   useEffect(() => {
+    if (!isFilesPage) return;
     const refresh = () => {
       if (document.visibilityState === "visible" && navigator.onLine)
         void refreshActiveBucket();
@@ -59,7 +56,7 @@ export default function OtterHubPage() {
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [refreshActiveBucket]);
+  }, [refreshActiveBucket, isFilesPage]);
 
   return (
     <div className="relative min-h-screen bg-background text-foreground selection:bg-primary/20 selection:text-primary">
@@ -71,23 +68,26 @@ export default function OtterHubPage() {
 
       <div className="relative z-10 flex min-h-screen">
         <WorkspaceSidebar
+          page={page}
           onOpenTrash={() => setIsTrashOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
 
         <div className="flex flex-1 min-w-0 flex-col">
           <Header
+            page={page}
             onOpenTrash={() => setIsTrashOpen(true)}
             onOpenSettings={() => setIsSettingsOpen(true)}
           />
 
           <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-            <FileUploadZone />
-
-            {isEmpty ? <EmptyState /> : <FileGallery />}
+            <div hidden={isFilesPage}>
+              <FileUploadZone active={!isFilesPage} />
+            </div>
+            {children}
           </main>
 
-          {showBatchBar && <BatchOperationsBar />}
+          {isFilesPage && showBatchBar && <BatchOperationsBar />}
 
           <Footer />
         </div>

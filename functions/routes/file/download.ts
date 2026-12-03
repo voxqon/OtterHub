@@ -18,10 +18,14 @@ downloadRoutes.get("/:key/download", async (c) => {
   const resp = await db.get(key, c.req.raw, item);
   const headers = new Headers(resp.headers);
 
-  headers.set(
-    "Content-Disposition",
-    encodeContentDisposition(item.metadata.fileName, false)
-  );
+  if (resp.ok)
+    headers.set(
+      "Content-Disposition",
+      encodeContentDisposition(
+        item.metadata.originalFileName ?? item.metadata.fileName,
+        false
+      )
+    );
   headers.set("Cache-Control", "private, no-store, max-age=0");
 
   if (isPrivate) {

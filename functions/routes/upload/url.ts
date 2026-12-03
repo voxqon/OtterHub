@@ -12,8 +12,6 @@ import {
   extractMimeType,
   extractFileNameFromDisposition,
   extractFileNameFromUrl,
-  getExtByMime,
-  hasExtension,
 } from "@shared/utils/file";
 
 export const urlUploadRoutes = new Hono<{ Bindings: Env }>();
@@ -49,27 +47,32 @@ urlUploadRoutes.post(
       // 1. 提取 MIME 类型
       const mimeType = extractMimeType(response.headers.get("content-type"));
 
-      // 2. 推导文件名（优先级：用户传入 > URL 路径 > Content-Disposition）
-      let resolvedName =
+      // The upstream filename takes precedence over a generic download URL.
+      const resolvedName =
         fileName ||
-        extractFileNameFromUrl(url) ||
         extractFileNameFromDisposition(
           response.headers.get("content-disposition")
         ) ||
+        extractFileNameFromUrl(url) ||
         "remote_file";
 
-      // 3. 若文件名无扩展名，根据 MIME 类型补全
-      if (!hasExtension(resolvedName) && mimeType) {
-        const ext = getExtByMime(mimeType);
-        if (ext) resolvedName += ext;
+      if (
+        resolvedName.length > MAX_FILENAME_LENGTH ||
+        /[/\\\x00-\x1f\x7f]/.test(resolvedName)
+      ) {
+        await response.body.cancel();
+        return fail(
+          c,
+          `Invalid file name (maximum ${MAX_FILENAME_LENGTH} characters, no path separators)`,
+          400
+        );
       }
 
-      const finalFileName = resolvedName.substring(0, MAX_FILENAME_LENGTH);
       const fileSize = parseInt(response.headers.get("content-length") || "0");
 
       const dbAdapter = DBAdapterFactory.getAdapter(c.env);
       const metadata: FileMetadata = {
-        fileName: finalFileName,
+        fileName: resolvedName,
         fileSize,
         uploadedAt: Date.now(),
         liked: false,
@@ -82,7 +85,7 @@ urlUploadRoutes.post(
         c.executionCtx.waitUntil.bind(c.executionCtx),
         mimeType
       );
-      return ok(c, { key, fileSize });
+      return ok(c, { key, fileSize: metadata.fileSize });
     } catch (error: any) {
       const limited = uploadRateLimitResponse(c, error);
       if (limited) return limited;

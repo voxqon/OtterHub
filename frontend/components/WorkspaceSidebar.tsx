@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ImageIcon,
-  Music,
-  Video,
-  FileText,
+  Files,
+  Upload,
   Trash2,
   Settings,
   LogOut,
@@ -15,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { FileType } from "@shared/types";
-import { useFileBuckets, useFileDataStore } from "@/stores/file";
+import { useFileBuckets } from "@/stores/file";
 import { logout } from "@/lib/api";
 import { t, useLocale } from "@/lib/i18n";
 import { APP_NAME } from "@/lib/ui-text";
@@ -27,26 +25,24 @@ import { ThemeToggle } from "./ThemeToggle";
 import { LanguageSelect } from "./LanguageSelect";
 import { Button } from "./ui/button";
 
-export const WORKSPACE_FILE_TYPES = [
-  { id: FileType.Image, label: "图片", icon: ImageIcon },
-  { id: FileType.Audio, label: "音频", icon: Music },
-  { id: FileType.Video, label: "视频", icon: Video },
-  { id: FileType.Document, label: "文档", icon: FileText },
+export const WORKSPACE_PAGES = [
+  { id: "files", href: "/", label: "文件列表", icon: Files },
+  { id: "upload", href: "/file-upload/", label: "上传文件", icon: Upload },
 ] as const;
 
 interface WorkspaceSidebarProps {
+  page: (typeof WORKSPACE_PAGES)[number]["id"];
   onOpenTrash: () => void;
   onOpenSettings: () => void;
 }
 
 export function WorkspaceSidebar({
+  page,
   onOpenTrash,
   onOpenSettings,
 }: WorkspaceSidebarProps) {
   useLocale();
   const router = useRouter();
-  const activeType = useFileDataStore((s) => s.activeType);
-  const setActiveType = useFileDataStore((s) => s.setActiveType);
   const buckets = useFileBuckets();
 
   const trashCount = buckets[FileType.Trash]?.items.length ?? 0;
@@ -94,17 +90,14 @@ export function WorkspaceSidebar({
           <p className="hidden lg:block px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/75">
             {t("文件库")}
           </p>
-          {WORKSPACE_FILE_TYPES.map((item) => {
+          {WORKSPACE_PAGES.map((item) => {
             const Icon = item.icon;
-            const isActive = activeType === item.id;
-            const bucket = buckets[item.id];
-            const count = bucket?.items.length ?? 0;
+            const isActive = page === item.id;
 
             return (
-              <button
+              <Link
                 key={item.id}
-                type="button"
-                onClick={() => void setActiveType(item.id)}
+                href={item.href}
                 title={t(item.label)}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
@@ -120,20 +113,7 @@ export function WorkspaceSidebar({
                     {t(item.label)}
                   </span>
                 </span>
-                {bucket?.initialized && (
-                  <span
-                    className={cn(
-                      "hidden lg:inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-mono tabular-nums",
-                      isActive
-                        ? "bg-primary-foreground/20 text-primary-foreground"
-                        : "bg-muted text-muted-foreground"
-                    )}
-                  >
-                    {count}
-                    {bucket.hasMore ? "+" : ""}
-                  </span>
-                )}
-              </button>
+              </Link>
             );
           })}
         </div>

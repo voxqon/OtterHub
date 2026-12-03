@@ -10,11 +10,22 @@ export function isDev(env: any): boolean {
  * 编码 Content-Disposition header 中的文件名（支持中文等非 ASCII 字符）
  * 使用 RFC 5987 标准：filename*=UTF-8''<percent-encodedfilename>
  */
-export function encodeContentDisposition(fileName: string, inline = true): string {
-  const disposition = inline ? 'inline' : 'attachment';
-  // 使用 RFC 5987 编码：filename*=UTF-8''<percent-encoded>
-  const encodedFileName = encodeURIComponent(fileName)
-    .replace(/['()]/g, escape) // 额外转义特殊字符
-    .replace(/\*/g, '%2A');
-  return `${disposition}; filename*=UTF-8''${encodedFileName}`;
+export function encodeContentDisposition(
+  fileName: string,
+  inline = true
+): string {
+  const disposition = inline ? "inline" : "attachment";
+  const safeName =
+    Array.from(fileName, (character) => {
+      const point = character.codePointAt(0)!;
+      return point >= 0xd800 && point <= 0xdfff ? "\uFFFD" : character;
+    })
+      .join("")
+      .replace(/[\x00-\x1f\x7f/\\]/g, "_") || "download";
+  const fallback = safeName.replace(/[^\x20-\x7e]|["%]/g, "_");
+  const encodedFileName = encodeURIComponent(safeName).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `${disposition}; filename="${fallback}"; filename*=UTF-8''${encodedFileName}`;
 }

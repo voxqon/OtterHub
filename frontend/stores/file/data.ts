@@ -22,6 +22,12 @@ type FileBucket = {
   initialized: boolean;
   lastSyncedAt: number;
 };
+export type FileFilter = FileType | "all";
+
+const belongsTo = (name: string, type: FileFilter) =>
+  type === "all"
+    ? !name.startsWith(trashPrefix)
+    : getFileTypeFromKey(name) === type;
 
 const recentChanges = new Map<string, { item: FileItem | null; at: number }>();
 const rememberChange = (name: string, item: FileItem | null) => {
@@ -31,14 +37,14 @@ const rememberChange = (name: string, item: FileItem | null) => {
   recentChanges.set(name, { item, at: Date.now() });
 };
 
-function applyRecentChanges(items: FileItem[], type: FileType): FileItem[] {
+function applyRecentChanges(items: FileItem[], type: FileFilter): FileItem[] {
   const merged = new Map(items.map((item) => [item.name, item]));
   for (const [name, change] of recentChanges) {
     if (Date.now() - change.at > 65_000) {
       recentChanges.delete(name);
       continue;
     }
-    if (getFileTypeFromKey(name) !== type) continue;
+    if (!belongsTo(name, type)) continue;
     if (change.item) merged.set(name, change.item);
     else merged.delete(name);
   }
@@ -56,13 +62,13 @@ function mergeByName(local: FileItem[], remote: FileItem[]): FileItem[] {
 }
 
 interface FileDataState {
-  activeType: FileType;
-  buckets: Record<FileType, FileBucket>;
+  activeType: FileFilter;
+  buckets: Record<FileFilter, FileBucket>;
 
   // actions
-  setActiveType: (type: FileType) => Promise<void>;
+  setActiveType: (type: FileFilter) => Promise<void>;
   fetchNextPage: () => Promise<void>;
-  fetchBucket: (type: FileType, refresh?: boolean) => Promise<void>;
+  fetchBucket: (type: FileFilter, refresh?: boolean) => Promise<void>;
   refreshActiveBucket: () => Promise<void>;
 
   addFileLocal: (file: FileItem, fileType: FileType) => void;
@@ -86,8 +92,9 @@ const emptyBucket = (): FileBucket => ({
 export const useFileDataStore = create<FileDataState>()(
   persist(
     (set, get) => ({
-      activeType: FileType.Image,
+      activeType: "all",
       buckets: {
+        all: emptyBucket(),
         [FileType.Image]: emptyBucket(),
         [FileType.Audio]: emptyBucket(),
         [FileType.Video]: emptyBucket(),
@@ -144,7 +151,7 @@ export const useFileDataStore = create<FileDataState>()(
         try {
           const { itemsPerPage } = useFileUIStore.getState();
           const params: ListFilesRequest = {
-            fileType: type,
+            ...(type !== "all" && { fileType: type }),
             limit: (refresh
               ? Math.min(1000, Math.max(itemsPerPage, bucket.items.length))
               : itemsPerPage
@@ -153,14 +160,15 @@ export const useFileDataStore = create<FileDataState>()(
           if (!refresh && bucket.cursor) params.cursor = bucket.cursor;
 
           const data = await getFileList(params);
+          const keys = data.keys.filter((item) => belongsTo(item.name, type));
 
           set((state) => {
             const prev = state.buckets[type];
             const preserveTail = refresh && bucket.items.length > 1000;
             const items =
               (!refresh && bucket.initialized) || preserveTail
-                ? mergeByName(prev.items, data.keys)
-                : data.keys;
+                ? mergeByName(prev.items, keys)
+                : keys;
             return {
               buckets: {
                 ...state.buckets,
@@ -196,6 +204,12 @@ export const useFileDataStore = create<FileDataState>()(
               ...state.buckets[fileType],
               items: mergeByName(state.buckets[fileType].items, [file]),
             },
+            ...(fileType !== FileType.Trash && {
+              all: {
+                ...state.buckets.all,
+                items: mergeByName(state.buckets.all.items, [file]),
+              },
+            }),
           },
         }));
       },
@@ -229,7 +243,7 @@ export const useFileDataStore = create<FileDataState>()(
           // 1. 更新 buckets
           const newBuckets = Object.entries(state.buckets).reduce(
             (acc, [type, bucket]) => {
-              acc[type as FileType] = {
+              acc[type as FileFilter] = {
                 ...bucket,
                 items: bucket.items.filter(
                   (item) => !names.includes(item.name)
@@ -237,7 +251,7 @@ export const useFileDataStore = create<FileDataState>()(
               };
               return acc;
             },
-            {} as Record<FileType, FileBucket>
+            {} as Record<FileFilter, FileBucket>
           );
 
           // 2. 同步清理 selection
@@ -268,6 +282,14 @@ export const useFileDataStore = create<FileDataState>()(
                 (item) => !names.includes(item.name)
               ),
             },
+            ...(type !== FileType.Trash && {
+              all: {
+                ...state.buckets.all,
+                items: state.buckets.all.items.filter(
+                  (item) => !names.includes(item.name)
+                ),
+              },
+            }),
           };
 
           // 2. 同步清理该类型的 selection
@@ -286,7 +308,7 @@ export const useFileDataStore = create<FileDataState>()(
         set((state) => {
           const newBuckets = Object.entries(state.buckets).reduce(
             (acc, [type, bucket]) => {
-              acc[type as FileType] = {
+              acc[type as FileFilter] = {
                 ...bucket,
                 items: bucket.items.map((item) => {
                   if (item.name !== name) return item;
@@ -297,7 +319,7 @@ export const useFileDataStore = create<FileDataState>()(
               };
               return acc;
             },
-            {} as Record<FileType, FileBucket>
+            {} as Record<FileFilter, FileBucket>
           );
           return { buckets: newBuckets };
         }),

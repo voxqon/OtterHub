@@ -14,6 +14,7 @@ import { DBAdapterFactory } from "@utils/db-adapter";
 import { deleteFileCache } from "@utils/cache";
 import { readFileApiBody } from "@utils/file-api-body";
 import { fail, ok } from "@utils/response";
+import { encodeContentDisposition } from "@utils/common";
 import { uploadRateLimitResponse } from "@utils/upload-error";
 import type { Env } from "../types/hono";
 import { fileApiUploadRoutes } from "./file-api-upload";
@@ -63,12 +64,27 @@ const listSchema = z
 
 // Never expose storage identifiers, Telegram message references, settings or shares.
 function fileView(key: string, metadata: FileMetadata) {
-  const { fileName, fileSize, uploadedAt, liked, tags, desc, chunkInfo } =
-    metadata;
+  const {
+    fileName,
+    originalFileName,
+    fileType,
+    md5,
+    sha256,
+    fileSize,
+    uploadedAt,
+    liked,
+    tags,
+    desc,
+    chunkInfo,
+  } = metadata;
   return {
     key,
     metadata: {
       fileName,
+      originalFileName,
+      fileType,
+      md5,
+      sha256,
       fileSize,
       uploadedAt,
       liked,
@@ -195,6 +211,14 @@ fileApiRoutes.get(
     if (!item) return fail(c, "File not found", 404);
     const response = await db.get(key, c.req.raw, item);
     const headers = new Headers(response.headers);
+    if (response.ok)
+      headers.set(
+        "Content-Disposition",
+        encodeContentDisposition(
+          item.metadata.originalFileName ?? item.metadata.fileName,
+          !headers.get("Content-Disposition")?.startsWith("attachment")
+        )
+      );
     headers.set("Cache-Control", "private, no-store");
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(response.body, { status: response.status, headers });
@@ -225,6 +249,8 @@ fileApiRoutes.patch(
     ).getFileMetadataWithValue(key);
     if (!item) return fail(c, "File not found", 404);
     const metadata = { ...item.metadata, ...parsed.data };
+    if (metadata.fileName !== item.metadata.fileName)
+      metadata.originalFileName ??= item.metadata.fileName;
     await c.env.oh_file_url.put(key, item.value ?? "", { metadata });
     await deleteFileCache(new URL(c.req.url).origin, key);
     return ok(c, fileView(key, metadata));

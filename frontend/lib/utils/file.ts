@@ -300,7 +300,8 @@ export const downloadFile = async (
 ): Promise<DownloadResult> => {
   if (!url) return BROWSER_DOWNLOAD_RESULT;
 
-  const { fileSize, fileName } = metadata;
+  const { fileSize } = metadata;
+  const fileName = metadata.originalFileName ?? metadata.fileName;
 
   if (fileSize <= DIRECT_DOWNLOAD_LIMIT) {
     triggerAnchorDownload(url, fileName);
@@ -469,7 +470,7 @@ async function downloadFilesToDirectory(
 
   for (let i = 0; i < files.length; i++) {
     const { key, metadata } = files[i];
-    const { fileName } = metadata;
+    const fileName = metadata.originalFileName ?? metadata.fileName;
 
     onFileStart?.(i, fileName);
 

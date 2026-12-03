@@ -10,6 +10,7 @@ import { FileItem, FileType } from "@shared/types";
 import { cn, formatFileSize, formatDate } from "@/lib/utils";
 import { useFileCardActions } from "./hooks";
 import { NsfwSign } from "./NsfwSign";
+import { fileTypeLabel } from "@/components/FileTypeDropdown";
 import { FileEditDialog } from "./FileEditDialog";
 import { ShareDialog } from "../file/share-dialog";
 import { useGeneralSettingsStore } from "@/stores/general-store";
@@ -161,6 +162,16 @@ export function FileCardGrid({ file, actions }: FileCardGridProps) {
             >
               {file.metadata?.fileName || file.name}
             </p>
+            {file.metadata.originalFileName && (
+              <p
+                className={cn(
+                  "text-[11px] text-muted-foreground truncate",
+                  blur && "blur-xs select-none"
+                )}
+              >
+                {t("原始文件名")} · {file.metadata.originalFileName}
+              </p>
+            )}
             {desc && (
               <p
                 className={cn(
@@ -176,6 +187,8 @@ export function FileCardGrid({ file, actions }: FileCardGridProps) {
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono tabular-nums min-w-0">
+              <span className="shrink-0">{t(fileTypeLabel(fileType))}</span>
+              <span className="opacity-40">•</span>
               <span className="shrink-0">
                 {formatFileSize(file.metadata?.fileSize || 0)}
               </span>

@@ -8,6 +8,7 @@ import { buildKeyId, getFileIdFromKey, getContentTypeByExt } from "../file";
 
 import {
   FileMetadata,
+  UploadedChunk,
   ApiResponse,
   Chunk,
   FileType,
@@ -39,9 +40,12 @@ import { CF } from "types";
 import { chunkReceiptKey, getStoredChunks } from "../chunk-upload";
 import { extractKeyFromTrash } from "./shared-utils";
 import { UploadRateLimitError } from "../upload-error";
+import { ContentUploadError } from "../content-digests";
 
 // Telegram存储适配器实现
 export class TGAdapter extends BaseAdapter {
+  protected readonly storage = "telegram" as const;
+
   constructor(env: any, kvName: string) {
     super(env, kvName);
   }
@@ -63,6 +67,20 @@ export class TGAdapter extends BaseAdapter {
     metadata: FileMetadata,
     waitUntil?: (p: Promise<any>) => void
   ): Promise<{ key: string }> {
+    if (this.contentIndex) {
+      const blob =
+        file instanceof Blob ? file : new Blob([Uint8Array.from(file)]);
+      const result = await this.uploadIndexed(blob, metadata, blob.type);
+      const image =
+        metadata.fileType === FileType.Image &&
+        isSupportedImage(blob.type, metadata.fileName);
+      if (image && this.env.AI) {
+        const task = this.enrichImage(result.key, blob);
+        if (waitUntil) waitUntil(task);
+        else await task;
+      }
+      return result;
+    }
     if (metadata.fileSize > MAX_CHUNK_SIZE) {
       throw new Error(`File size exceeds ${MAX_CHUNK_SIZE}MB`);
     }
@@ -197,6 +215,8 @@ export class TGAdapter extends BaseAdapter {
     waitUntil?: (p: Promise<any>) => void,
     mimeType?: string
   ): Promise<{ key: string }> {
+    if (this.contentIndex)
+      return this.uploadIndexed(stream, metadata, mimeType);
     // Telegram 不支持流式上传，需要转为 Blob
     const response = new Response(stream);
     const blob = await response.blob();
@@ -246,7 +266,9 @@ export class TGAdapter extends BaseAdapter {
     const response = await this.sendToTelegram(formData, "sendDocument");
     if (!response.success) throw new Error(response.message);
     const result = response.data;
-    const chunkId = result.result.document.file_id;
+    const chunkId = result.result?.document?.file_id;
+    if (!chunkId || !result.result.message_id)
+      throw new Error("Telegram upload outcome is unknown");
     let thumbUrl: string | undefined;
 
     // 尝试获取缩略图
@@ -278,11 +300,91 @@ export class TGAdapter extends BaseAdapter {
     }
 
     // 检查是否为分片合并文件（依据 metadata.chunkInfo）
-    if (metadata.chunkInfo && isChunk) {
+    if (metadata.chunkInfo && (isChunk || metadata.contentStorage)) {
       return await this.getMergedFile(key, req, metadata, value);
     }
 
-    return await this.getSingleFile(key, req, metadata);
+    let pointer = fileId;
+    if (metadata.contentStorage) {
+      try {
+        pointer = (JSON.parse(value || "[]") as Chunk[])[0]?.file_id;
+        if (!pointer)
+          return failResponse("Stored file content is unavailable", 404);
+      } catch {
+        return failResponse("Invalid stored file manifest", 500);
+      }
+    }
+    return await this.getSingleFile(key, req, metadata, pointer);
+  }
+
+  private async enrichImage(key: string, blob: Blob) {
+    try {
+      const kv = this.env[this.kvName];
+      const settings = await kvGetJSON<Partial<GeneralSettings>>(
+        kv,
+        CF.SETTINGS_KEY,
+        {}
+      );
+      if (settings.enableImageAnalysis !== false)
+        await analyzeImageAndEnrich(this.env, kv, key, blob);
+    } catch (error) {
+      console.warn("[AI] Background enrich failed", error);
+    }
+  }
+
+  protected async openContentPart(
+    id: string
+  ): Promise<ReadableStream<Uint8Array>> {
+    const filePath = await this.getCachedTgFilePath(id);
+    if (!filePath)
+      throw new ContentUploadError("Stored file content is unavailable");
+    const response = await fetch(
+      buildTgFileUrl(this.env.TG_BOT_TOKEN, filePath, this.env.TG_API_BASE_URL),
+      {
+        signal: AbortSignal.timeout(60_000),
+      }
+    );
+    if (response.status !== 200 || !response.body) {
+      await response.body?.cancel();
+      throw new ContentUploadError("Stored file content is unavailable");
+    }
+    return response.body;
+  }
+
+  protected async verifyContentPart(part: UploadedChunk) {
+    const path = await this.getCachedTgFilePath(part.file_id, true);
+    if (!path)
+      throw new ContentUploadError("Stored file content is unavailable");
+    const response = await fetch(
+      buildTgFileUrl(this.env.TG_BOT_TOKEN, path, this.env.TG_API_BASE_URL),
+      {
+        headers: part.size ? { Range: "bytes=0-0" } : undefined,
+        signal: AbortSignal.timeout(15_000),
+      }
+    );
+    await response.body?.cancel();
+    if (!response.ok)
+      throw new ContentUploadError("Stored file content is unavailable");
+  }
+
+  protected async removeContentParts(parts: Omit<UploadedChunk, "idx">[]) {
+    const pending: TelegramMessageRef[] = [];
+    const removed: string[] = [];
+    const signal = AbortSignal.timeout(15_000);
+    for (const { file_id, telegramMessage } of parts) {
+      if (!telegramMessage) continue;
+      if (
+        !signal.aborted &&
+        (await this.tryDeleteMessage(telegramMessage, signal))
+      ) {
+        removed.push(file_id);
+      } else {
+        pending.push(telegramMessage);
+      }
+    }
+    if (pending.length)
+      await this.sendDeletionNotices("content", "OtterHub", pending);
+    return removed;
   }
 
   /**
@@ -291,10 +393,10 @@ export class TGAdapter extends BaseAdapter {
   private async getSingleFile(
     key: string,
     req: Request | undefined,
-    metadata: FileMetadata
+    metadata: FileMetadata,
+    fileId: string
   ): Promise<Response> {
     try {
-      const { fileId } = getFileIdFromKey(key);
       const ext = key.substring(key.lastIndexOf(".") + 1);
       const contentType = getContentTypeByExt(ext);
 
@@ -353,6 +455,13 @@ export class TGAdapter extends BaseAdapter {
           );
         }
         tgResp = await fetchFromTg(filePath);
+      }
+      if (metadata.contentStorage && !tgResp.ok && tgResp.status !== 416) {
+        await tgResp.body?.cancel();
+        return failResponse(
+          "Stored file content is unavailable",
+          tgResp.status === 404 ? 404 : 502
+        );
       }
 
       if (range && tgResp.ok && tgResp.body) {
@@ -521,6 +630,7 @@ export class TGAdapter extends BaseAdapter {
     const kv = this.env[this.kvName];
     const item = await this.getFileMetadataWithValue(key);
     if (!item) return { isDeleted: false };
+    if (item.metadata.contentStorage) return this.deleteIndexed(key);
     const originalKey = extractKeyFromTrash(key);
     const chunks = item.metadata.chunkInfo
       ? await getStoredChunks(kv, originalKey, item.value)
