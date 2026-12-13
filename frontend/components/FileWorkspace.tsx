@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { FileUploadZone } from "@/components/FileUploadZone";
-import { BatchOperationsBar } from "@/components/batch-operations/BatchOperationsBar";
 import {
   useFileDataStore,
   useFileUIStore,
@@ -14,8 +13,21 @@ import { getWorkspacePage } from "@/lib/workspace-pages";
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
-import { TrashSheet } from "@/components/trash/TrashSheet";
-import { SettingsDialog } from "@/components/settings/SettingsDialog";
+
+const FileUploadZone = dynamic(() =>
+  import("./FileUploadZone").then((m) => m.FileUploadZone)
+);
+const BatchOperationsBar = dynamic(() =>
+  import("./batch-operations/BatchOperationsBar").then(
+    (m) => m.BatchOperationsBar
+  )
+);
+const TrashSheet = dynamic(() =>
+  import("./trash/TrashSheet").then((m) => m.TrashSheet)
+);
+const SettingsDialog = dynamic(() =>
+  import("./settings/SettingsDialog").then((m) => m.SettingsDialog)
+);
 
 export function FileWorkspace({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -24,11 +36,17 @@ export function FileWorkspace({ children }: { children: ReactNode }) {
   const isUploadPage = page === "upload";
   const hasAnySelection = useHasAnySelection();
 
-  const { fetchNextPage, refreshActiveBucket } = useFileDataStore();
-  const { viewMode } = useFileUIStore();
+  const fetchNextPage = useFileDataStore((s) => s.fetchNextPage);
+  const refreshActiveBucket = useFileDataStore((s) => s.refreshActiveBucket);
+  const viewMode = useFileUIStore((s) => s.viewMode);
 
-  const [isTrashOpen, setIsTrashOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  // Keep the upload queue alive after the first visit, including on navigation.
+  const [uploadVisited, setUploadVisited] = useState(isUploadPage);
+  if (isUploadPage && !uploadVisited) setUploadVisited(true);
+
+  // undefined means never opened. Both panels have work to do on close.
+  const [isTrashOpen, setIsTrashOpen] = useState<boolean>();
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>();
 
   const isListOrGrid = [ViewMode.Grid, ViewMode.List].includes(viewMode);
   const showBatchBar = hasAnySelection && isListOrGrid;
@@ -62,13 +80,7 @@ export function FileWorkspace({ children }: { children: ReactNode }) {
 
   return (
     <div className="relative min-h-screen bg-background text-foreground selection:bg-primary/20 selection:text-primary">
-      {/* Subtle architectural riverstone grid + top tidepool tint */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <div className="absolute inset-0 vault-grid-pattern opacity-[0.35] dark:opacity-[0.22]" />
-        <div className="absolute inset-x-0 top-0 h-72 bg-linear-to-b from-primary/[0.06] via-transparent to-transparent" />
-      </div>
-
-      <div className="relative z-10 flex min-h-screen">
+      <div className="flex min-h-screen">
         <WorkspaceSidebar
           page={page}
           onOpenTrash={() => setIsTrashOpen(true)}
@@ -82,15 +94,19 @@ export function FileWorkspace({ children }: { children: ReactNode }) {
             onOpenSettings={() => setIsSettingsOpen(true)}
           />
 
-          <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
-            <div
-              hidden={!isUploadPage}
-              className={isUploadPage ? "animate-page-enter" : undefined}
-            >
-              <FileUploadZone active={isUploadPage} />
-            </div>
+          <main
+            className={`flex-1 w-full max-w-7xl mx-auto px-4 pb-5 sm:px-6 lg:px-8 lg:pb-6 ${isFilesPage ? "pt-2" : "pt-5 lg:pt-6"}`}
+          >
+            {uploadVisited && (
+              <div hidden={!isUploadPage}>
+                <FileUploadZone active={isUploadPage} />
+              </div>
+            )}
             {!isUploadPage && (
-              <div key={page} className="animate-page-enter">
+              <div
+                key={page}
+                className={isFilesPage ? undefined : "animate-page-enter"}
+              >
                 {children}
               </div>
             )}
@@ -102,8 +118,15 @@ export function FileWorkspace({ children }: { children: ReactNode }) {
         </div>
       </div>
 
-      <TrashSheet open={isTrashOpen} onOpenChange={setIsTrashOpen} />
-      <SettingsDialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen} />
+      {isTrashOpen !== undefined && (
+        <TrashSheet open={isTrashOpen} onOpenChange={setIsTrashOpen} />
+      )}
+      {isSettingsOpen !== undefined && (
+        <SettingsDialog
+          open={isSettingsOpen}
+          onOpenChange={setIsSettingsOpen}
+        />
+      )}
     </div>
   );
 }

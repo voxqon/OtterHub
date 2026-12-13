@@ -9,17 +9,19 @@ import { ViewMode } from "@/lib/types";
 import { FileType } from "@shared/types";
 
 export function ViewModeToggle() {
-  const { viewMode, setViewMode } = useFileUIStore();
+  const viewMode = useFileUIStore((s) => s.viewMode);
+  const setViewMode = useFileUIStore((s) => s.setViewMode);
   const activeType = useFileDataStore((state) => state.activeType);
 
   return (
-    <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-card border border-border shadow-2xs">
+    <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-card border border-border shadow-2xs max-sm:[&>button]:w-7 max-sm:[&>button]:px-0">
       {activeType === FileType.Image && (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setViewMode(ViewMode.Masonry)}
           aria-label="Masonry"
+          aria-pressed={viewMode === ViewMode.Masonry}
           className={cn(
             "h-7.5 px-2.5 rounded-lg transition-all duration-200",
             viewMode === ViewMode.Masonry
@@ -35,6 +37,7 @@ export function ViewModeToggle() {
         size="sm"
         onClick={() => setViewMode(ViewMode.Grid)}
         aria-label="Grid"
+        aria-pressed={viewMode === ViewMode.Grid}
         className={cn(
           "h-7.5 px-2.5 rounded-lg transition-all duration-200",
           viewMode === ViewMode.Grid
@@ -50,6 +53,7 @@ export function ViewModeToggle() {
         size="sm"
         onClick={() => setViewMode(ViewMode.List)}
         aria-label="List"
+        aria-pressed={viewMode === ViewMode.List}
         className={cn(
           "h-7.5 px-2.5 rounded-lg transition-all duration-200",
           viewMode === ViewMode.List

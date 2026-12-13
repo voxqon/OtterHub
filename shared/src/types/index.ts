@@ -132,6 +132,7 @@ export type ListFilesResponse = {
   keys: FileItem[];
   list_complete: boolean;
   cursor?: string;
+  scanned?: number; // 文件库刷新时包含已略过的内部记录
   cacheStatus?: string | null;
 };
 

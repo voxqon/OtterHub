@@ -1,5 +1,13 @@
 export const english: Record<string, string> = {
   文件列表: "Files",
+  "已加载 {0} 项": "{0} loaded",
+  "匹配 {0} 项": "{0} matches",
+  仅筛选已加载的文件: "Filtering loaded files only",
+  已加载的文件中没有匹配项: "No matches in the files loaded so far",
+  本页没有可显示的文件: "No files on this page",
+  "搜索文件名、描述或标签": "Search names, descriptions or tags",
+  升序: "Ascending",
+  降序: "Descending",
   文件类型: "File type",
   全部类型: "All types",
   原始文件名: "Original filename",

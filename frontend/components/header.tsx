@@ -11,13 +11,13 @@ import {
   Trash2,
   Settings,
   LogOut,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { FileType } from "@shared/types";
 import { t, useLocale } from "@/lib/i18n";
 import {
   useActiveBucket,
-  useFileBuckets,
   useFileDataStore,
   useFileQueryStore,
 } from "@/stores/file";
@@ -55,10 +55,13 @@ interface HeaderProps {
 export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
   useLocale();
   const router = useRouter();
-  const { searchQuery, setSearchQuery } = useFileQueryStore();
+  const searchQuery = useFileQueryStore((s) => s.searchQuery);
+  const setSearchQuery = useFileQueryStore((s) => s.setSearchQuery);
   const activeType = useFileDataStore((s) => s.activeType);
   const fetchBucket = useFileDataStore((s) => s.fetchBucket);
-  const buckets = useFileBuckets();
+  const trashCount = useFileDataStore(
+    (s) => s.buckets[FileType.Trash].items.length
+  );
   const bucket = useActiveBucket();
   const activeUploadCount = useUploadStatusStore((s) => s.activeCount);
 
@@ -68,7 +71,6 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
 
   const activePage = ALL_WORKSPACE_PAGES.find((item) => item.id === page)!;
   const isFilesPage = page === "files";
-  const trashCount = buckets[FileType.Trash]?.items.length ?? 0;
 
   // "/" keyboard shortcut to focus search on desktop
   useEffect(() => {
@@ -110,7 +112,7 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-border/80 bg-glass-bg backdrop-blur-xl">
+    <header className="sticky top-0 z-30 w-full border-b border-border bg-background">
       {/* Mobile Header (< md) */}
       <div className="flex md:hidden h-14 items-center px-3 gap-2">
         {isFilesPage && showMobileSearch ? (
@@ -119,7 +121,8 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 autoFocus
-                placeholder={t("搜索文件...")}
+                placeholder={t("搜索文件名、描述或标签")}
+                aria-label={t("搜索文件...")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="h-10 w-full pl-9 pr-9 bg-background border-border rounded-xl text-sm"
@@ -262,6 +265,7 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
                         <Link
                           key={id}
                           href={href}
+                          prefetch={false}
                           onClick={() => setMobileMenuOpen(false)}
                           aria-current={id === page ? "page" : undefined}
                           className={cn(
@@ -341,6 +345,11 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
                 >
                   <Search className="h-4 w-4" />
                 </Button>
+                <Button asChild size="icon" className="size-9 rounded-xl">
+                  <Link href="/file-upload/" aria-label={t("上传文件")}>
+                    <Upload className="size-4" />
+                  </Link>
+                </Button>
               </div>
             )}
           </div>
@@ -354,11 +363,8 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
             key={page}
             className="flex items-center gap-2.5 min-w-0 animate-in fade-in slide-in-from-left-2 duration-200"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
-              <activePage.icon className="h-4 w-4" />
-            </div>
             <div className="min-w-0">
-              <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+              <h1 className="text-xl font-semibold tracking-tight text-foreground truncate">
                 {t(activePage.label)}
               </h1>
             </div>
@@ -377,7 +383,8 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
               <Input
                 ref={searchInputRef}
-                placeholder={t("搜索文件...")}
+                placeholder={t("搜索文件名、描述或标签")}
+                aria-label={t("搜索文件...")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -417,6 +424,12 @@ export function Header({ page, onOpenTrash, onOpenSettings }: HeaderProps) {
               <RefreshCw
                 className={cn("h-4 w-4", bucket.loading && "animate-spin")}
               />
+            </Button>
+            <Button asChild className="h-9.5 rounded-xl px-4">
+              <Link href="/file-upload/">
+                <Upload className="size-4" />
+                {t("上传文件")}
+              </Link>
             </Button>
           </div>
         )}

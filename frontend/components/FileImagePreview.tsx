@@ -60,8 +60,10 @@ export function FileImagePreview({
   iconClassName = "h-16 w-16 text-blue-300",
 }: FileImagePreviewProps) {
   useLocale();
-  const { forceLoadFiles, addForceLoadFile } = useFileUIStore();
-  const isLoaded = shouldLoad || forceLoadFiles.includes(fileKey);
+  const addForceLoadFile = useFileUIStore((s) => s.addForceLoadFile);
+  const isLoaded = useFileUIStore(
+    (s) => shouldLoad || s.forceLoadFiles.includes(fileKey)
+  );
 
   const img = isLoaded ? (
     <img

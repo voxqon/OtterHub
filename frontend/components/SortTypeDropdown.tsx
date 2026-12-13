@@ -65,9 +65,12 @@ export function SortTypeDropdown() {
         variant="ghost"
         size="sm"
         onClick={toggleOrder}
-        className="h-7.5 px-2.5 text-foreground/80 hover:text-foreground hover:bg-muted gap-1.5 rounded-lg border-none focus-visible:ring-0 text-xs font-medium"
+        aria-label={`${currentType?.label} · ${sortOrder === SortOrder.Asc ? t("升序") : t("降序")}`}
+        className="h-7.5 max-sm:has-[>svg]:px-1.5 text-foreground/80 hover:text-foreground hover:bg-muted gap-1 rounded-lg border-none focus-visible:ring-0 text-xs font-medium"
       >
-        {TypeIcon && <TypeIcon className="h-3.5 w-3.5" />}
+        {TypeIcon && (
+          <TypeIcon className="hidden min-[410px]:block h-3.5 w-3.5" />
+        )}
         <span className="hidden sm:inline">{currentType?.label}</span>
         <OrderIcon className="h-3.5 w-3.5 text-muted-foreground" />
       </Button>

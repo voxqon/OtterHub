@@ -10,7 +10,7 @@ export function createApiFetch(fetcher: typeof fetch = fetch): typeof fetch {
     const execute = async () => {
       for (let attempt = 0; ; attempt++) {
         try {
-          const response = await fetcher(request.clone(), {
+          const response = await fetcher(request, {
             signal: AbortSignal.any([
               request.signal,
               AbortSignal.timeout(isRead ? 20_000 : 180_000),
@@ -51,15 +51,15 @@ export function createApiFetch(fetcher: typeof fetch = fetch): typeof fetch {
       [...request.headers],
       request.cache,
     ]);
-    let flight = pending.get(key);
-    if (!flight) {
-      flight = execute();
-      pending.set(key, flight);
-      const clear = () => {
-        if (pending.get(key) === flight) pending.delete(key);
-      };
-      void flight.then(clear, clear);
-    }
-    return (await flight).clone();
+    const existing = pending.get(key);
+    if (existing) return existing.then((response) => response.clone());
+
+    // Only concurrent followers need a separate body. A lone request can
+    // stream directly without retaining an unread branch of the response.
+    const flight = execute();
+    pending.set(key, flight);
+    const clear = () => pending.delete(key);
+    void flight.then(clear, clear);
+    return flight;
   };
 }

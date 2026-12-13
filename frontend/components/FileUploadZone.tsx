@@ -48,7 +48,6 @@ import {
 import { extractFileNameFromUrl } from "@shared/utils/file";
 import { useFileDataStore } from "@/stores/file";
 import { useUploadStatusStore } from "@/stores/ui-store";
-import { nsfwDetector } from "@/lib/nsfw-detector";
 import { toast } from "sonner";
 import {
   FileTag,
@@ -209,9 +208,12 @@ export function FileUploadZone({ active }: { active: boolean }) {
 
           await waitForUploadNetwork(signal, update);
           update("preparing");
-          const isUnsafe = nsfwDetection
-            ? await nsfwDetector.isUnsafeImg(file)
-            : false;
+          let isUnsafe = false;
+          if (nsfwDetection && file.type.startsWith("image/")) {
+            const { nsfwDetector } = await import("@/lib/nsfw-detector");
+            signal.throwIfAborted();
+            isUnsafe = await nsfwDetector.isUnsafeImg(file);
+          }
           signal.throwIfAborted();
           const key = await withUploadRateLimit(
             async () => {

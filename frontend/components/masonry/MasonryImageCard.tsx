@@ -10,10 +10,8 @@ import { NsfwSign } from "../file-card/NsfwSign";
 import { useGeneralSettingsStore } from "@/stores/general-store";
 import { Image } from "lucide-react";
 import { useFileCardActions } from "../file-card/hooks";
+import { FileCardDialogs } from "../file-card/FileCardDialogs";
 import { FileActions } from "../file-card/FileActions";
-import { FileDetailDialog } from "../file-card/FileDetailDialog";
-import { FileEditDialog } from "../file-card/FileEditDialog";
-import { ShareDialog } from "../file/share-dialog";
 import { FileTagBadge } from "../FileTagBadge";
 
 interface MasonryImageCardProps {
@@ -24,7 +22,7 @@ export function MasonryImageCard({ file }: MasonryImageCardProps) {
   useLocale();
   const { safeMode, imageLoadMode, dataSaverThreshold } =
     useGeneralSettingsStore();
-  const { forceLoadFiles, addForceLoadFile } = useFileUIStore();
+  const addForceLoadFile = useFileUIStore((s) => s.addForceLoadFile);
   const actions = useFileCardActions(file);
   const tags = file.metadata?.tags ?? [];
 
@@ -36,7 +34,9 @@ export function MasonryImageCard({ file }: MasonryImageCardProps) {
     threshold: dataSaverThreshold * 1024 * 1024,
   });
 
-  const load = shouldLoad || forceLoadFiles.includes(file.name);
+  const load = useFileUIStore(
+    (s) => shouldLoad || s.forceLoadFiles.includes(file.name)
+  );
   const imageUrl = getFileUrl(file.name);
 
   const imgContent = load ? (
@@ -110,24 +110,7 @@ export function MasonryImageCard({ file }: MasonryImageCardProps) {
           </p>
         </div>
       </div>
-
-      <FileDetailDialog
-        file={file}
-        open={actions.showDetail}
-        onOpenChange={actions.setShowDetail}
-      />
-      <FileEditDialog
-        file={file}
-        open={actions.showEdit}
-        onOpenChange={actions.setShowEdit}
-        onSuccess={actions.handleEditSuccess}
-      />
-      <ShareDialog
-        open={actions.showShare}
-        onOpenChange={actions.setShowShare}
-        fileKey={file.name}
-        fileName={file.metadata?.fileName}
-      />
+      <FileCardDialogs file={file} actions={actions} />
     </>
   );
 }

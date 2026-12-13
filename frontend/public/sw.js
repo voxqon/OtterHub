@@ -1,5 +1,12 @@
-const CACHE_NAME = "otterhub-shell-v3";
+const CACHE_NAME = "otterhub-shell-v4";
 const OFFLINE_URL = "/offline.html";
+const SHELL_PAGES = new Set([
+  "/",
+  "/login",
+  "/file-upload",
+  "/api-docs",
+  "/api-keys",
+]);
 const PRECACHE_URLS = [
   "/",
   "/login",
@@ -39,36 +46,29 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function isStaticAsset(requestUrl, request) {
-  if (request.headers.has("range")) {
-    return false;
-  }
-
-  if (requestUrl.pathname.startsWith("/_next/")) {
-    return true;
-  }
-
-  return [
-    "/manifest.webmanifest",
-    "/favicon.ico",
-    "/favicon.svg",
-    "/apple-icon.png",
-    "/icons/pwa-192.png",
-    "/icons/pwa-512.png",
-  ].includes(requestUrl.pathname);
-}
-
-async function handleNavigation(request) {
-  const cache = await caches.open(CACHE_NAME);
-
+async function handleNavigation(request, page, event) {
   try {
     const response = await fetch(request);
-    if (response.ok) {
-      cache.put(request, response.clone());
+    if (
+      response.status === 200 &&
+      !response.redirected &&
+      response.headers.get("Content-Type")?.startsWith("text/html") &&
+      !/\b(no-store|private)\b/i.test(
+        response.headers.get("Cache-Control") || ""
+      )
+    ) {
+      const copy = response.clone();
+      event.waitUntil(
+        caches
+          .open(CACHE_NAME)
+          .then((cache) => cache.put(page, copy))
+          .catch(() => undefined)
+      );
     }
     return response;
   } catch (error) {
-    const cachedPage = await cache.match(request);
+    const cache = await caches.open(CACHE_NAME);
+    const cachedPage = await cache.match(page);
     if (cachedPage) {
       return cachedPage;
     }
@@ -82,28 +82,17 @@ async function handleNavigation(request) {
   }
 }
 
-async function handleStaticAsset(request) {
+async function handleStaticAsset(request, event) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request);
 
-  if (cached) {
-    if (new URL(request.url).pathname.startsWith("/_next/static/")) {
-      return cached;
-    }
-    void fetch(request)
-      .then((response) => {
-        if (response.ok) {
-          cache.put(request, response.clone());
-        }
-      })
-      .catch(() => undefined);
-
-    return cached;
-  }
+  if (cached) return cached;
 
   const response = await fetch(request);
-  if (response.ok) {
-    cache.put(request, response.clone());
+  if (response.status === 200 && !response.redirected) {
+    event.waitUntil(
+      cache.put(request, response.clone()).catch(() => undefined)
+    );
   }
   return response;
 }
@@ -111,7 +100,11 @@ async function handleStaticAsset(request) {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
-  if (request.method !== "GET") {
+  if (
+    request.method !== "GET" ||
+    request.headers.has("range") ||
+    request.headers.has("authorization")
+  ) {
     return;
   }
 
@@ -122,11 +115,19 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
-    event.respondWith(handleNavigation(request));
+    // Direct file links can stream hundreds of MB. Never clone or persist
+    // these responses, share tokens or arbitrary query strings in the shell.
+    const page = requestUrl.pathname.replace(/\/+$/, "") || "/";
+    if (SHELL_PAGES.has(page))
+      event.respondWith(handleNavigation(request, page, event));
     return;
   }
 
-  if (isStaticAsset(requestUrl, request)) {
-    event.respondWith(handleStaticAsset(request));
+  if (
+    requestUrl.pathname.startsWith("/_next/static/") ||
+    (PRECACHE_URLS.includes(requestUrl.pathname) &&
+      !SHELL_PAGES.has(requestUrl.pathname))
+  ) {
+    event.respondWith(handleStaticAsset(request, event));
   }
 });

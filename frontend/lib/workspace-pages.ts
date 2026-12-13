@@ -1,8 +1,8 @@
 import { BookOpen, Files, KeyRound, Upload } from "lucide-react";
 
 export const LIBRARY_PAGES = [
-  { id: "upload", href: "/file-upload/", label: "上传文件", icon: Upload },
   { id: "files", href: "/", label: "文件列表", icon: Files },
+  { id: "upload", href: "/file-upload/", label: "上传文件", icon: Upload },
 ] as const;
 
 export const API_PAGES = [

@@ -46,30 +46,14 @@ function judgeUnsafe(p: ProbMap): boolean {
   return hard * 3 + soft >= 1;
 }
 
-// 模型 warm-up：提升首帧性能
-async function warmupModel(model: nsfwjs.NSFWJS) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 224;
-  try {
-    await model.classify(canvas);
-  } catch {
-    // warm-up 失败不影响主流程
-  }
-}
-
-
 class NSFWDetector {
-  private model?: nsfwjs.NSFWJS;
   private loading?: Promise<nsfwjs.NSFWJS>;
 
-  private async getModel() {
-    if (this.model) return this.model;
-    if (!this.loading) {
-      this.loading = nsfwjs.load(MODEL_PATH).then(async (m) => {
-        await warmupModel(m);
-        return m;
-      });
-    }
+  private getModel() {
+    this.loading ??= nsfwjs.load(MODEL_PATH).catch((error) => {
+      this.loading = undefined;
+      throw error;
+    });
     return this.loading;
   }
 
@@ -99,7 +83,8 @@ class NSFWDetector {
   }
 
   async isUnsafeImg(file: File): Promise<boolean> {
-    if (file.type.indexOf("image") === -1 || file.size > MAX_CHUNK_SIZE) { // 只检测＜20MB的图片文件
+    if (file.type.indexOf("image") === -1 || file.size > MAX_CHUNK_SIZE) {
+      // 只检测＜20MB的图片文件
       return false;
     }
     const img = new Image();

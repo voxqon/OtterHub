@@ -7,28 +7,29 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** 格式化时间戳为 "yyyy.MM.dd HH:mm" 格式 */
-export const formatTime = (timestamp: number): string => {
-  if (isNaN(timestamp) || timestamp < 0) return "N/A";
-  return new Intl.DateTimeFormat(getLocale(), {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(timestamp);
-};
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** 格式化时间戳为 "yyyy.MM.dd" 格式（仅年月日） */
-export const formatDate = (timestamp: number): string => {
-  if (isNaN(timestamp) || timestamp < 0) return "N/A";
-  return new Intl.DateTimeFormat(getLocale(), {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(timestamp);
-};
+function formatTimestamp(timestamp: number, withTime: boolean): string {
+  if (!Number.isFinite(timestamp) || timestamp < 0) return "N/A";
+  const locale = getLocale();
+  const key = `${locale}:${withTime}`;
+  let formatter = dateFormats.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      ...(withTime && { hour: "2-digit", minute: "2-digit", hour12: false }),
+    });
+    dateFormats.set(key, formatter);
+  }
+  return formatter.format(timestamp);
+}
+
+export const formatTime = (timestamp: number) =>
+  formatTimestamp(timestamp, true);
+export const formatDate = (timestamp: number) =>
+  formatTimestamp(timestamp, false);
 
 export function buildTmpFileKey(file: File): string {
   const fileType = getFileType(file.type, file.name);

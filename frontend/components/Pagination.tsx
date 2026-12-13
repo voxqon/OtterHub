@@ -2,13 +2,7 @@
 
 import { t, useLocale } from "@/lib/i18n";
 import ReactPaginate from "react-paginate";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleAlert,
-  Ellipsis,
-  Loader2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -80,10 +74,6 @@ export function Pagination({
             </SelectContent>
           </Select>
         </div>
-
-        <span className="font-mono tabular-nums text-foreground/70">
-          {t("共 {0} 个文件", totalItems)}
-        </span>
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
@@ -124,8 +114,9 @@ export function Pagination({
             ) : error ? (
               <CircleAlert className="h-3.5 w-3.5 text-destructive" />
             ) : (
-              <Ellipsis className="h-3.5 w-3.5" />
+              <ChevronRight className="h-3.5 w-3.5" />
             )}
+            {loading ? t("加载中") : error ? t("重试") : t("加载更多")}
           </Button>
         )}
       </div>

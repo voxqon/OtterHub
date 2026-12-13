@@ -11,6 +11,7 @@ export {
 } from "../functions/utils/chunk-upload";
 export { createApiFetch } from "../frontend/lib/api/request";
 export { useFileDataStore } from "../frontend/stores/file/data";
+export { sortFiles, filterFiles } from "../frontend/stores/file/query";
 export { FileType, FileTag, MAX_CHUNK_SIZE } from "../shared/src/types";
 export { createChunkStream } from "../functions/utils/db-adapter/chunk-stream";
 export { parseRangeHeader } from "../functions/utils/db-adapter/shared-utils";

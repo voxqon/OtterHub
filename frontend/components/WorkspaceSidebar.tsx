@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Trash2, Settings, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { FileType } from "@shared/types";
-import { useFileBuckets } from "@/stores/file";
+import { useFileDataStore } from "@/stores/file";
 import { useUploadStatusStore } from "@/stores/ui-store";
 import { logout } from "@/lib/api";
 import { t, useLocale } from "@/lib/i18n";
@@ -36,10 +36,10 @@ export function WorkspaceSidebar({
 }: WorkspaceSidebarProps) {
   useLocale();
   const router = useRouter();
-  const buckets = useFileBuckets();
+  const trashCount = useFileDataStore(
+    (s) => s.buckets[FileType.Trash].items.length
+  );
   const activeUploadCount = useUploadStatusStore((s) => s.activeCount);
-
-  const trashCount = buckets[FileType.Trash]?.items.length ?? 0;
 
   const handleLogout = async () => {
     try {
@@ -53,7 +53,7 @@ export function WorkspaceSidebar({
   };
 
   return (
-    <aside className="hidden md:flex md:w-[76px] lg:w-[244px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar/95 backdrop-blur-md sticky top-0 h-screen select-none z-30">
+    <aside className="hidden md:flex md:w-[76px] lg:w-[224px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar sticky top-0 h-dvh select-none z-30">
       {/* Brand */}
       <div className="flex h-16 items-center gap-3 px-4 lg:px-5 border-b border-sidebar-border/80">
         <button
@@ -97,7 +97,7 @@ export function WorkspaceSidebar({
                 className={cn(
                   "group relative w-full flex items-center md:justify-center lg:justify-between gap-3 rounded-xl px-2.5 lg:px-3 py-2.5 text-sm font-medium transition-all duration-200 active:scale-[0.98] cursor-pointer",
                   isActive
-                    ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+                    ? "bg-primary/12 text-primary"
                     : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 )}
               >
@@ -171,12 +171,13 @@ export function WorkspaceSidebar({
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={false}
                 title={t(item.label)}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "group relative w-full flex items-center md:justify-center lg:justify-between gap-3 rounded-xl px-2.5 lg:px-3 py-2.5 text-sm font-medium transition-all duration-200 active:scale-[0.98] cursor-pointer",
                   isActive
-                    ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+                    ? "bg-primary/12 text-primary"
                     : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 )}
               >

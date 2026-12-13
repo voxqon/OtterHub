@@ -21,8 +21,12 @@ type FileBucket = {
   error: boolean;
   initialized: boolean;
   lastSyncedAt: number;
+  refreshDelay: number;
+  scanned: number;
 };
 export type FileFilter = FileType | "all";
+const MIN_REFRESH_DELAY = 15_000;
+const MAX_REFRESH_DELAY = 60_000;
 
 const belongsTo = (name: string, type: FileFilter) =>
   type === "all"
@@ -30,25 +34,51 @@ const belongsTo = (name: string, type: FileFilter) =>
     : getFileTypeFromKey(name) === type;
 
 const recentChanges = new Map<string, { item: FileItem | null; at: number }>();
-const rememberChange = (name: string, item: FileItem | null) => {
+function pruneChanges(now: number) {
   for (const [key, change] of recentChanges) {
-    if (Date.now() - change.at > 65_000) recentChanges.delete(key);
+    if (now - change.at <= 65_000) break;
+    recentChanges.delete(key);
   }
-  recentChanges.set(name, { item, at: Date.now() });
+}
+const rememberChange = (name: string, item: FileItem | null) => {
+  const at = Date.now();
+  pruneChanges(at);
+  // Move repeated edits to the back so expiry only walks the stale prefix.
+  recentChanges.delete(name);
+  recentChanges.set(name, { item, at });
 };
 
-function applyRecentChanges(items: FileItem[], type: FileFilter): FileItem[] {
-  const merged = new Map(items.map((item) => [item.name, item]));
+function reconcilePage(
+  previous: FileItem[],
+  keys: FileItem[],
+  type: FileFilter,
+  append: boolean
+) {
+  pruneChanges(Date.now());
+  const merged = new Map<string, FileItem>();
+  if (append) for (const item of previous) merged.set(item.name, item);
+  for (const item of keys) {
+    if (belongsTo(item.name, type)) merged.set(item.name, item);
+  }
   for (const [name, change] of recentChanges) {
-    if (Date.now() - change.at > 65_000) {
-      recentChanges.delete(name);
-      continue;
-    }
     if (!belongsTo(name, type)) continue;
     if (change.item) merged.set(name, change.item);
     else merged.delete(name);
   }
-  return [...merged.values()];
+  const items = [...merged.values()];
+  let unchanged = items.length === previous.length;
+  for (let i = 0; i < items.length; i++) {
+    const prev = previous[i];
+    if (items[i] === prev) continue;
+    if (
+      prev?.name === items[i].name &&
+      prev.expiration === items[i].expiration &&
+      JSON.stringify(prev.metadata) === JSON.stringify(items[i].metadata)
+    ) {
+      items[i] = prev;
+    } else unchanged = false;
+  }
+  return unchanged ? previous : items;
 }
 
 /**
@@ -87,6 +117,8 @@ const emptyBucket = (): FileBucket => ({
   error: false,
   initialized: false,
   lastSyncedAt: 0,
+  refreshDelay: MIN_REFRESH_DELAY,
+  scanned: 0,
 });
 
 export const useFileDataStore = create<FileDataState>()(
@@ -115,8 +147,38 @@ export const useFileDataStore = create<FileDataState>()(
         set({ activeType: type });
         if (type !== activeType) useFileUIStore.getState().setCurrentPage(0);
 
-        // 如果从未加载过数据，触发一次分页加载
-        const bucket = get().buckets[type];
+        const { buckets } = get();
+        const bucket = buckets[type];
+        const { all } = buckets;
+        // A complete, fresh library is already an index for every active type.
+        // A partial page is never authoritative, even if it has no matches.
+        if (
+          type !== "all" &&
+          type !== FileType.Trash &&
+          !bucket.initialized &&
+          !bucket.loading &&
+          all.initialized &&
+          !all.hasMore &&
+          !all.loading &&
+          !all.error &&
+          Date.now() - all.lastSyncedAt < all.refreshDelay
+        ) {
+          const items = all.items.filter((item) => belongsTo(item.name, type));
+          set({
+            buckets: {
+              ...buckets,
+              [type]: {
+                ...emptyBucket(),
+                items,
+                scanned: items.length,
+                initialized: true,
+                hasMore: false,
+                lastSyncedAt: all.lastSyncedAt,
+              },
+            },
+          });
+          return;
+        }
         if (!bucket.initialized) {
           await get().fetchNextPage();
         } else {
@@ -131,7 +193,12 @@ export const useFileDataStore = create<FileDataState>()(
 
       refreshActiveBucket: async () => {
         const { activeType, buckets } = get();
-        if (Date.now() - buckets[activeType].lastSyncedAt < 15_000) return;
+        const bucket = buckets[activeType];
+        if (
+          !bucket.error &&
+          Date.now() - bucket.lastSyncedAt < bucket.refreshDelay
+        )
+          return;
         await get().fetchBucket(activeType, true);
       },
 
@@ -151,29 +218,52 @@ export const useFileDataStore = create<FileDataState>()(
         try {
           const { itemsPerPage } = useFileUIStore.getState();
           const params: ListFilesRequest = {
+            view: "library",
             ...(type !== "all" && { fileType: type }),
             limit: (refresh
-              ? Math.min(1000, Math.max(itemsPerPage, bucket.items.length))
+              ? Math.min(
+                  1000,
+                  Math.max(itemsPerPage, bucket.scanned, bucket.items.length)
+                )
               : itemsPerPage
             ).toString(),
           };
           if (!refresh && bucket.cursor) params.cursor = bucket.cursor;
 
           const data = await getFileList(params);
-          const keys = data.keys.filter((item) => belongsTo(item.name, type));
+          if (
+            !data.list_complete &&
+            (!data.cursor || data.cursor === params.cursor)
+          )
+            throw new Error("File list cursor did not advance");
 
           set((state) => {
             const prev = state.buckets[type];
-            const preserveTail = refresh && bucket.items.length > 1000;
-            const items =
+            const scanned = data.scanned ?? data.keys.length;
+            const preserveTail =
+              refresh && !data.list_complete && bucket.scanned > scanned;
+            const items = reconcilePage(
+              prev.items,
+              data.keys,
+              type,
               (!refresh && bucket.initialized) || preserveTail
-                ? mergeByName(prev.items, keys)
-                : keys;
+            );
+            const unchanged =
+              refresh &&
+              prev.initialized &&
+              prev.items === items &&
+              prev.hasMore === !data.list_complete;
             return {
               buckets: {
                 ...state.buckets,
                 [type]: {
-                  items: applyRecentChanges(items, type),
+                  items,
+                  scanned: preserveTail
+                    ? prev.scanned
+                    : (refresh ? 0 : prev.scanned) + scanned,
+                  refreshDelay: unchanged
+                    ? Math.min(MAX_REFRESH_DELAY, prev.refreshDelay * 2)
+                    : MIN_REFRESH_DELAY,
                   cursor: preserveTail ? prev.cursor : data.cursor,
                   hasMore: preserveTail ? prev.hasMore : !data.list_complete,
                   loading: false,
@@ -239,15 +329,14 @@ export const useFileDataStore = create<FileDataState>()(
 
       deleteFilesLocal: (names: string[]) =>
         set((state) => {
+          const removed = new Set(names);
           names.forEach((name) => rememberChange(name, null));
           // 1. 更新 buckets
           const newBuckets = Object.entries(state.buckets).reduce(
             (acc, [type, bucket]) => {
               acc[type as FileFilter] = {
                 ...bucket,
-                items: bucket.items.filter(
-                  (item) => !names.includes(item.name)
-                ),
+                items: bucket.items.filter((item) => !removed.has(item.name)),
               };
               return acc;
             },
@@ -258,9 +347,7 @@ export const useFileDataStore = create<FileDataState>()(
           const { selectedKeys } = useFileUIStore.getState();
           const newSelectedKeys = Object.entries(selectedKeys).reduce(
             (acc, [type, keys]) => {
-              acc[type as FileType] = keys.filter(
-                (key) => !names.includes(key)
-              );
+              acc[type as FileType] = keys.filter((key) => !removed.has(key));
               return acc;
             },
             {} as Record<FileType, string[]>
@@ -272,6 +359,7 @@ export const useFileDataStore = create<FileDataState>()(
 
       deleteFilesLocalByType: (names: string[], type: FileType) =>
         set((state) => {
+          const removed = new Set(names);
           names.forEach((name) => rememberChange(name, null));
           // 1. 更新指定类型的 bucket
           const newBuckets = {
@@ -279,14 +367,14 @@ export const useFileDataStore = create<FileDataState>()(
             [type]: {
               ...state.buckets[type],
               items: state.buckets[type].items.filter(
-                (item) => !names.includes(item.name)
+                (item) => !removed.has(item.name)
               ),
             },
             ...(type !== FileType.Trash && {
               all: {
                 ...state.buckets.all,
                 items: state.buckets.all.items.filter(
-                  (item) => !names.includes(item.name)
+                  (item) => !removed.has(item.name)
                 ),
               },
             }),
@@ -297,7 +385,7 @@ export const useFileDataStore = create<FileDataState>()(
           const currentSelection = selectedKeys[type] || [];
           const newSelectedKeys = {
             ...selectedKeys,
-            [type]: currentSelection.filter((key) => !names.includes(key)),
+            [type]: currentSelection.filter((key) => !removed.has(key)),
           };
           useFileUIStore.setState({ selectedKeys: newSelectedKeys });
 

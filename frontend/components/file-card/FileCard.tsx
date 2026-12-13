@@ -1,6 +1,8 @@
 "use client";
 
+import { memo } from "react";
 import { FileItem, FileType } from "@shared/types";
+import { FileCardDialogs } from "./FileCardDialogs";
 import { FileCardList } from "./FileCardList";
 import { FileCardGrid } from "./FileCardGrid";
 import { useFileCardActions } from "./hooks";
@@ -12,7 +14,10 @@ interface FileCardProps {
   masonryView?: boolean;
 }
 
-export function FileCard({ file, listView = false }: FileCardProps) {
+export const FileCard = memo(function FileCard({
+  file,
+  listView = false,
+}: FileCardProps) {
   const actions = useFileCardActions(file);
   const { isIncompleteUpload, inputRef, handleResumeFileSelect } = actions;
 
@@ -23,6 +28,7 @@ export function FileCard({ file, listView = false }: FileCardProps) {
       ) : (
         <FileCardGrid file={file} actions={actions} />
       )}
+      <FileCardDialogs file={file} actions={actions} />
 
       {/* 隐藏的文件输入框，用于继续上传 */}
       {isIncompleteUpload && (
@@ -35,4 +41,4 @@ export function FileCard({ file, listView = false }: FileCardProps) {
       )}
     </>
   );
-}
+});

@@ -43,6 +43,28 @@ rawRoutes.get("/:key", async (c) => {
       }
     }
     const resp = cached ?? (await db.get(key, c.req.raw, item));
+    // The browser must revalidate public previews. Only reuse its bytes after
+    // checking current visibility and the actual representation's validator.
+    const validator = c.req.header("If-None-Match");
+    const etag = resp.headers.get("ETag");
+    if (
+      canCache &&
+      range === undefined &&
+      resp.status === 200 &&
+      etag &&
+      validator &&
+      validator
+        .split(",")
+        .some(
+          (tag) => tag.trim().replace(/^W\//, "") === etag.replace(/^W\//, "")
+        )
+    ) {
+      void resp.body?.cancel().catch(() => undefined);
+      return new Response(null, {
+        status: 304,
+        headers: { ETag: etag, "Cache-Control": "no-cache" },
+      });
+    }
     if (
       !cached &&
       canCache &&

@@ -4,7 +4,7 @@ import { SortType, SortOrder } from "@/lib/types";
 import { useMemo } from "react";
 import { useActiveItems } from "./data";
 import { storeKey } from "..";
-import { FileTag } from "@shared/types";
+import { FileTag, type FileItem } from "@shared/types";
 
 interface FileQueryState {
   searchQuery: string;
@@ -81,83 +81,116 @@ export const useAvailableTags = () => {
   }, [items]);
 };
 
+const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
+const searchIndex = new WeakMap<FileItem, { text: string; key: string }>();
+const nameOrder = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
+// File edits replace the item, so stale search text can be garbage-collected.
+function matches(item: FileItem, words: string[]) {
+  let index = searchIndex.get(item);
+  if (!index) {
+    const meta = item.metadata;
+    const tags = meta?.tags ?? [];
+    const text = [
+      meta?.fileName || item.name,
+      meta?.originalFileName,
+      meta?.desc,
+      ...tags,
+      tags.includes(FileTag.Private) ? "私有" : "",
+      tags.includes(FileTag.NSFW) ? "敏感" : "",
+    ].join("\n");
+    index = { text: normalize(text), key: normalize(item.name) };
+    searchIndex.set(item, index);
+  }
+  return words.every(
+    (word) =>
+      index.text.includes(word) ||
+      (word.length >= 3 && index.key.includes(word))
+  );
+}
+
+export function sortFiles(
+  items: FileItem[],
+  sortType: SortType,
+  sortOrder: SortOrder
+) {
+  const direction = sortOrder === SortOrder.Asc ? 1 : -1;
+  return items.slice().sort((a, b) => {
+    if (sortType === SortType.Name) {
+      return (
+        direction *
+        nameOrder.compare(
+          a.metadata?.fileName ?? a.name,
+          b.metadata?.fileName ?? b.name
+        )
+      );
+    }
+    const field = sortType === SortType.FileSize ? "fileSize" : "uploadedAt";
+    return (
+      direction * ((a.metadata?.[field] ?? 0) - (b.metadata?.[field] ?? 0))
+    );
+  });
+}
+
+type Filters = Pick<
+  FileQueryState,
+  "searchQuery" | "filterLiked" | "filterTags" | "filterDateRange"
+>;
+
+export function filterFiles(
+  items: FileItem[],
+  { searchQuery, filterLiked, filterTags, filterDateRange }: Filters
+) {
+  const query = normalize(searchQuery).trim();
+  const words = query ? query.split(/\s+/) : [];
+  const { start, end } = filterDateRange;
+  if (
+    !words.length &&
+    !filterLiked &&
+    !filterTags.length &&
+    start == null &&
+    end == null
+  )
+    return items;
+  return items.filter((item) => {
+    const meta = item.metadata;
+    if (filterLiked && !meta?.liked) return false;
+    if (start != null && (meta?.uploadedAt ?? 0) < start) return false;
+    if (end != null && (meta?.uploadedAt ?? 0) > end) return false;
+    if (
+      filterTags.length &&
+      !filterTags.every((tag) => meta?.tags?.includes(tag))
+    )
+      return false;
+    return !words.length || matches(item, words);
+  });
+}
+
 export const useFilteredFiles = () => {
   const {
     searchQuery,
-    sortType,
-    sortOrder,
     filterLiked,
     filterTags,
     filterDateRange,
+    sortType,
+    sortOrder,
   } = useFileQueryStore();
   const items = useActiveItems();
-
-  return useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    const filtered = items.filter((item) => {
-      if (query) {
-        const name =
-          item.metadata?.fileName?.toLowerCase() ?? item.name.toLowerCase();
-        const matchesName =
-          name.includes(query) ||
-          item.metadata?.originalFileName?.toLowerCase().includes(query) ||
-          (query.length >= 3 && item.name.toLowerCase().includes(query));
-        // 同时搜索图片描述与标签，保证检索能力与 metadata 增强保持一致。
-        const desc = item.metadata?.desc?.toLowerCase() ?? "";
-        const tagText = (item.metadata?.tags || []).join(" ").toLowerCase();
-        const matchesDesc =
-          query.length >= 2 &&
-          (desc.includes(query) || tagText.includes(query));
-        if (!matchesName && !matchesDesc) return false;
-      }
-      // 收藏过滤
-      if (filterLiked && !item.metadata?.liked) return false;
-
-      // 标签过滤
-      if (filterTags.length > 0) {
-        const itemTags = item.metadata?.tags || [];
-        if (!filterTags.every((tag) => itemTags.includes(tag))) return false;
-      }
-      // 日期筛选
-      if (filterDateRange.start || filterDateRange.end) {
-        const uploadedAt = item.metadata?.uploadedAt || 0;
-        if (filterDateRange.start && uploadedAt < filterDateRange.start)
-          return false;
-        if (filterDateRange.end && uploadedAt > filterDateRange.end)
-          return false;
-      }
-
-      return true;
-    });
-
-    return filtered.slice().sort((a, b) => {
-      let diff = 0;
-      switch (sortType) {
-        case SortType.Name: {
-          const nameA =
-            a.metadata?.fileName?.toLowerCase() ?? a.name.toLowerCase();
-          const nameB =
-            b.metadata?.fileName?.toLowerCase() ?? b.name.toLowerCase();
-          diff = nameA.localeCompare(nameB);
-          break;
-        }
-        case SortType.UploadedAt:
-          diff = (a.metadata?.uploadedAt ?? 0) - (b.metadata?.uploadedAt ?? 0);
-          break;
-        case SortType.FileSize:
-          diff = (a.metadata?.fileSize ?? 0) - (b.metadata?.fileSize ?? 0);
-          break;
-      }
-      return sortOrder === SortOrder.Asc ? diff : -diff;
-    });
-  }, [
-    items,
-    searchQuery,
-    sortType,
-    sortOrder,
-    filterLiked,
-    filterTags,
-    filterDateRange,
-  ]);
+  const sorted = useMemo(
+    () => sortFiles(items, sortType, sortOrder),
+    [items, sortType, sortOrder]
+  );
+  return useMemo(
+    () =>
+      filterFiles(sorted, {
+        searchQuery,
+        filterLiked,
+        filterTags,
+        filterDateRange,
+      }),
+    [sorted, searchQuery, filterLiked, filterTags, filterDateRange]
+  );
 };

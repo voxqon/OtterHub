@@ -18,11 +18,13 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
-import { Calendar } from "@/components/ui/calendar";
+import dynamic from "next/dynamic";
 import { useFileQueryStore } from "@/stores/file";
 import { cn, TAG_CONFIG } from "@/lib/utils";
-import { DateRange } from "react-day-picker";
+import type { DateRange } from "react-day-picker";
 import { FileTag } from "@shared/types";
+
+const Calendar = dynamic(() => import("./ui/calendar").then((m) => m.Calendar));
 
 /**
  * 筛选下拉菜单组件
@@ -180,8 +182,9 @@ export function FilterDropdown() {
           <Button
             variant="outline"
             size="sm"
+            aria-label={t("筛选")}
             className={cn(
-              "h-8.5 px-3 rounded-xl bg-card text-foreground/80 hover:text-foreground gap-2 shadow-2xs",
+              "h-9 max-sm:w-9 max-sm:px-0 rounded-xl bg-card text-foreground/80 hover:text-foreground gap-2 shadow-2xs",
               activeFiltersCount > 0 &&
                 "border-primary/50 text-primary bg-primary/5"
             )}
@@ -193,7 +196,7 @@ export function FilterDropdown() {
             {activeFiltersCount > 0 && (
               <Badge
                 variant="secondary"
-                className="h-4.5 px-1.5 min-w-4.5 justify-center bg-primary text-primary-foreground border-none text-[10px] font-mono"
+                className="max-sm:absolute max-sm:-top-1.5 max-sm:-right-1 h-4.5 px-1.5 min-w-4.5 justify-center bg-primary text-primary-foreground border-none text-[10px] font-mono"
               >
                 {activeFiltersCount}
               </Badge>

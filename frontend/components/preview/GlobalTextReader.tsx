@@ -15,39 +15,37 @@ export function GlobalTextReader() {
   useLocale();
   const { audio, video, text, minimize, maximize, close } = usePreviewStore();
   const activeFile = text?.file;
+  const fileKey = activeFile?.name;
   const viewState = text?.viewState;
 
   const [content, setContent] = useState<string>("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!activeFile) {
-      setContent("");
-      setError(null);
-      setCopied(false);
-      return;
-    }
+    if (!fileKey) return;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     const fetchContent = async () => {
-      setLoading(true);
-      setError(null);
       try {
-        const url = getFileUrl(activeFile.name);
-        const res = await fetch(url);
+        const url = getFileUrl(fileKey);
+        const res = await fetch(url, { signal });
         if (!res.ok) throw new Error(t("加载文件失败"));
         const text = await res.text();
-        setContent(text);
+        if (!signal.aborted) setContent(text);
       } catch (err) {
-        setError(err instanceof Error ? err.message : t("未知错误"));
+        if (!signal.aborted)
+          setError(err instanceof Error ? err.message : t("未知错误"));
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
 
-    fetchContent();
-  }, [activeFile]);
+    void fetchContent();
+    return () => controller.abort();
+  }, [fileKey]);
 
   const handleCopy = async () => {
     if (!content) return;

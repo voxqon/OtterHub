@@ -1,8 +1,8 @@
 import { t, useLocale } from "@/lib/i18n";
 import { useState, useMemo, useRef } from "react";
 import {
-  useActiveSelectedKeys,
   useFileDataStore,
+  useFileSelected,
   useFileUIStore,
 } from "@/stores/file";
 import { getFileTypeFromKey, downloadFile } from "@/lib/utils";
@@ -33,15 +33,11 @@ function shouldOpenLargeMediaOnMobile(fileType: FileType, fileSize: number) {
 /** 提供文件卡片的选择、查看、下载和编辑等操作。 */
 export function useFileCardActions(file: FileItem) {
   useLocale();
-  const { updateFileMetadata, moveToTrashLocal } = useFileDataStore();
-
-  const { toggleSelection } = useFileUIStore();
-
-  const { safeMode } = useGeneralSettingsStore();
-
-  const { openPreview } = usePreviewStore();
-
-  const selectedKeys = useActiveSelectedKeys();
+  const updateFileMetadata = useFileDataStore((s) => s.updateFileMetadata);
+  const moveToTrashLocal = useFileDataStore((s) => s.moveToTrashLocal);
+  const toggleSelection = useFileUIStore((s) => s.toggleSelection);
+  const safeMode = useGeneralSettingsStore((s) => s.safeMode);
+  const openPreview = usePreviewStore((s) => s.openPreview);
 
   const [showDetail, setShowDetail] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
@@ -49,8 +45,8 @@ export function useFileCardActions(file: FileItem) {
   const [isResuming, setIsResuming] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const isSelected = selectedKeys.includes(file.name);
   const fileType = useMemo(() => getFileTypeFromKey(file.name), [file.name]);
+  const isSelected = useFileSelected(file.name, fileType);
   const blur = shouldBlur({ safeMode, tags: file.metadata?.tags ?? [] });
   const isIncompleteUpload =
     file.metadata?.chunkInfo &&

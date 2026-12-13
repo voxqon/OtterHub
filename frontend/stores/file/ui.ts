@@ -179,6 +179,21 @@ export const useActiveSelectedKeys = () => {
   );
 };
 
+// Share one lookup per immutable selection array across all visible cards.
+const selectionIndex = new WeakMap<string[], Set<string>>();
+export function useFileSelected(name: string, type: FileType) {
+  return useFileUIStore((state) => {
+    const keys = state.selectedKeys[type];
+    if (!keys?.length) return false;
+    let selected = selectionIndex.get(keys);
+    if (!selected) {
+      selected = new Set(keys);
+      selectionIndex.set(keys, selected);
+    }
+    return selected.has(name);
+  });
+}
+
 export function setPageSelection(names: string[], selected: boolean) {
   const groups = new Map<FileType, string[]>();
   for (const name of names) {
@@ -187,11 +202,18 @@ export function setPageSelection(names: string[], selected: boolean) {
     group.push(name);
     groups.set(type, group);
   }
-  const { addSelection, removeSelection } = useFileUIStore.getState();
-  for (const [type, group] of groups) {
-    if (selected) addSelection(group, type);
-    else removeSelection(group, type);
-  }
+  useFileUIStore.setState((state) => {
+    const selectedKeys = { ...state.selectedKeys };
+    for (const [type, group] of groups) {
+      const keys = new Set(selectedKeys[type]);
+      for (const name of group) {
+        if (selected) keys.add(name);
+        else keys.delete(name);
+      }
+      selectedKeys[type] = [...keys];
+    }
+    return { selectedKeys };
+  });
 }
 
 // ========== 跨类型批量操作 Hooks ==========
@@ -212,13 +234,12 @@ export const useTotalSelectedCount = () => {
 };
 
 /** 检查是否有任何选中的文件 */
-export const useHasAnySelection = () => {
-  const selectedKeys = useFileUIStore((s) => s.selectedKeys);
-  return useMemo(
-    () => Object.values(selectedKeys).some((keys) => keys.length > 0),
-    [selectedKeys]
+export const useHasAnySelection = () =>
+  useFileUIStore((s) =>
+    Object.entries(s.selectedKeys).some(
+      ([type, keys]) => type !== FileType.Trash && keys.length > 0
+    )
   );
-};
 
 /** 按类型分组的选中统计 */
 export const useSelectedStats = () => {

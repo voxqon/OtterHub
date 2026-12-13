@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
 const http = require("node:http");
 const Module = require("node:module");
 const path = require("node:path");
@@ -190,6 +192,236 @@ describe("Optimization regressions", function () {
       await Promise.all(responses.map((response) => response.json())),
       Array.from({ length: 5 }, () => ({ ok: true }))
     );
+  });
+
+  it("streams a single response without an unused copy and lets followers read immediately", async () => {
+    let copies = 0;
+    const request = api.createApiFetch(async () => {
+      const response = new Response("payload");
+      const clone = response.clone.bind(response);
+      response.clone = () => {
+        copies++;
+        return clone();
+      };
+      return response;
+    });
+    const read = async () => (await request(`${origin}/stream`)).text();
+    assert.equal(await read(), "payload");
+    assert.equal(copies, 0);
+    assert.deepEqual(
+      await Promise.all([read(), read(), read()]),
+      Array(3).fill("payload")
+    );
+    assert.equal(copies, 2);
+  });
+
+  it("keeps file navigations, shares and range requests out of offline shell storage", async () => {
+    const listeners = {};
+    const stored = [];
+    const source = fs.readFileSync(
+      path.join(__dirname, "../frontend/public/sw.js"),
+      "utf8"
+    );
+    vm.runInNewContext(source, {
+      URL,
+      self: {
+        location: { origin },
+        addEventListener: (name, handle) => {
+          listeners[name] = handle;
+        },
+      },
+      caches: { open: async () => ({ put: (key) => stored.push(key) }) },
+      fetch: async () =>
+        new Response("page", { headers: { "Content-Type": "text/html" } }),
+    });
+    const pending = [];
+    const navigate = (path, headers = {}) => {
+      let result;
+      listeners.fetch({
+        request: {
+          url: origin + path,
+          mode: "navigate",
+          method: "GET",
+          headers: new Headers(headers),
+        },
+        respondWith: (response) => {
+          result = response;
+        },
+        waitUntil: (promise) => pending.push(promise),
+      });
+      return result;
+    };
+    assert.equal(navigate("/file/doc%3Alarge.bin"), undefined);
+    assert.equal(navigate("/file/doc%3Alarge.bin/download"), undefined);
+    assert.equal(navigate("/s?k=secret"), undefined);
+    assert.equal(navigate("/", { Range: "bytes=1-2" }), undefined);
+    assert.equal(
+      await (await navigate("/login/?redirect=private")).text(),
+      "page"
+    );
+    await Promise.all(pending);
+    assert.deepEqual(stored, ["/login"]);
+  });
+
+  it("searches across normalized names, descriptions and tags, with natural numeric order", () => {
+    const files = [10, 2, 12].map((n) => ({
+      name: `doc:uuid-${n}`,
+      metadata: {
+        ...makeMetadata(n),
+        fileName: `Report ${n}.pdf`,
+        originalFileName: `简报 ${n}.pdf`,
+        desc: "年度 预算",
+        tags: n === 12 ? [] : ["private"],
+        liked: n === 2,
+        uploadedAt: n,
+      },
+    }));
+    const sorted = api.sortFiles(files, "name", "asc");
+    assert.deepEqual(sorted, [files[1], files[0], files[2]]);
+    const filters = {
+      searchQuery: "ＲＥＰＯＲＴ　私有 预算 简报",
+      filterTags: [],
+      filterDateRange: {},
+    };
+    assert.deepEqual(api.filterFiles(sorted, filters), [files[1], files[0]]);
+    assert.deepEqual(
+      api.filterFiles(sorted, { ...filters, filterLiked: true }),
+      [files[1]]
+    );
+    assert.deepEqual(
+      api.filterFiles(sorted, {
+        ...filters,
+        filterDateRange: { start: 10, end: 10 },
+      }),
+      [files[0]]
+    );
+    assert.deepEqual(
+      api.filterFiles(sorted, {
+        ...filters,
+        searchQuery: "uuid-12",
+        filterTags: ["private"],
+      }),
+      []
+    );
+    const edited = {
+      ...files[0],
+      metadata: { ...files[0].metadata, desc: "其他" },
+    };
+    assert.deepEqual(api.filterFiles([edited], filters), []);
+  });
+
+  it("skips empty library pages within a fixed KV budget without changing legacy results", async () => {
+    const env = makeEnv();
+    const metadata = {
+      ...makeMetadata(8),
+      telegramMessages: [{ chatId: "internal", messageId: 1 }],
+    };
+    const records = ["share:1", "trash:doc:old", "upload:1", "doc:readme"];
+    let calls = 0;
+    env.oh_file_url.list = async ({ cursor = "0", limit }) => {
+      calls++;
+      assert.equal(limit, 1);
+      const next = Number(cursor) + 1;
+      return {
+        keys: [{ name: records[Number(cursor)], metadata }],
+        cursor: String(next),
+        list_complete: next === records.length,
+      };
+    };
+    const list = async (params) =>
+      (await (await send(env, `/file/list?limit=1&${params}`)).json()).data;
+    const empty = await list("view=library");
+    assert.equal(calls, 3);
+    assert.deepEqual(empty, {
+      keys: [],
+      cursor: "3",
+      list_complete: false,
+      scanned: 3,
+    });
+    const next = await list(`view=library&cursor=${empty.cursor}`);
+    assert.equal(calls, 4);
+    assert.equal(next.keys[0].name, "doc:readme");
+    assert.equal(next.keys[0].metadata.telegramMessages, undefined);
+    assert.deepEqual(next.keys[0].metadata.tags, ["private"]);
+    assert.equal(next.list_complete, true);
+    const legacy = await list("cursor=1");
+    assert.equal(legacy.keys[0].name, "trash:doc:old");
+    assert.deepEqual(legacy.keys[0].metadata, metadata);
+    assert.equal(env.oh_file_url.reads, 0);
+  });
+
+  it("reuses unchanged rows, backs off focus refreshes and refreshes the whole loaded range", async () => {
+    const store = api.useFileDataStore;
+    const requests = [];
+    const file = { name: "audio:test.mp3", metadata: makeMetadata(42) };
+    listHandler = (req, res) => {
+      requests.push(new URL(req.url, origin).searchParams);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: { keys: [file], list_complete: true, scanned: 32 },
+        })
+      );
+    };
+    const original = store.getState();
+    try {
+      await original.setActiveType("audio");
+      const bucket = () => store.getState().buckets.audio;
+      const items = bucket().items;
+      await original.fetchBucket("audio", true);
+      assert.equal(requests[1].get("limit"), "32");
+      assert.equal(requests[1].get("view"), "library");
+      assert.equal(bucket().items, items);
+      assert.equal(bucket().refreshDelay, 30_000);
+      await original.refreshActiveBucket();
+      assert.equal(requests.length, 2);
+      await original.fetchBucket("audio", true);
+      assert.equal(bucket().refreshDelay, 60_000);
+      file.metadata.liked = true;
+      await original.fetchBucket("audio", true);
+      assert.equal(bucket().items[0].metadata.liked, true);
+      assert.equal(bucket().refreshDelay, 15_000);
+    } finally {
+      store.setState(original);
+    }
+  });
+
+  it("only derives type tabs locally from a complete fresh library, never from a partial page", async () => {
+    const store = api.useFileDataStore;
+    const original = store.getState();
+    const files = ["doc:report.txt", "video:trip.mp4"].map((name) => ({
+      name,
+      metadata: makeMetadata(5),
+    }));
+    const requests = [];
+    listHandler = (req, res) => {
+      const type = new URL(req.url, origin).searchParams.get("fileType");
+      requests.push(type);
+      const keys = type
+        ? files.filter((item) => item.name.startsWith(`${type}:`))
+        : files;
+      res.end(
+        JSON.stringify({ success: true, data: { keys, list_complete: true } })
+      );
+    };
+    try {
+      await original.fetchBucket("all");
+      await original.setActiveType("doc");
+      assert.deepEqual(requests, [null]);
+      assert.deepEqual(store.getState().buckets.doc.items, [files[0]]);
+      const { buckets } = store.getState();
+      store.setState({
+        buckets: {
+          ...buckets,
+          all: { ...buckets.all, hasMore: true, cursor: "more" },
+        },
+      });
+      await original.setActiveType("video");
+      assert.deepEqual(requests, [null, "video"]);
+    } finally {
+      store.setState(original);
+    }
   });
 
   it("retries a transient read once and never repeats a write or an unauthorized read", async () => {
@@ -407,7 +639,8 @@ describe("Optimization regressions", function () {
           async match(request) {
             matches++;
             if (!full) return;
-            if (!request.headers.has("Range")) return new Response(full);
+            if (!request.headers.has("Range"))
+              return new Response(full, { headers: { ETag: '"fixture"' } });
             assert.equal(request.headers.get("Range"), "bytes=4-5");
             return new Response(full.slice(4), {
               status: 206,
@@ -449,8 +682,19 @@ describe("Optimization regressions", function () {
       assert.equal(hot.status, 206);
       assert.equal(await hot.text(), "EF");
       assert.equal(reads, 2, "hot range has no origin read");
+      const unchanged = await get({ "If-None-Match": '"old", W/"fixture"' });
+      assert.equal(unchanged.status, 304);
+      assert.equal(unchanged.body, null);
+      assert.equal(unchanged.headers.get("ETag"), '"fixture"');
+      assert.equal(unchanged.headers.get("Cache-Control"), "no-cache");
+      assert.equal(
+        await (await get({ "If-None-Match": '"old"' })).text(),
+        "ABCDEF"
+      );
+      assert.equal(reads, 2, "hot validation has no origin read");
       const publicMatches = matches;
       await kv.put(key, "", { metadata: { ...file, tags: ["private"] } });
+      assert.equal((await get({ "If-None-Match": '"fixture"' })).status, 401);
       assert.equal((await get({ Range: "bytes=-2" })).status, 401);
       const privateRange = await get({ ...auth, Range: "bytes=-2" });
       assert.equal(await privateRange.text(), "EF");
